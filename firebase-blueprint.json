@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "AppBranding": {
+      "title": "App Branding",
+      "description": "Live configurable app name, logo URL or compressed data URI, and bKash payment details managed by admin.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "description": "Live display name shown inside the app." },
+        "logoUrl": { "type": "string", "description": "Optional HTTPS URL or compressed data URI for the app logo." },
+        "bkashNumber": { "type": "string", "description": "Admin bKash personal/merchant payment number." },
+        "bkashInstructionEn": { "type": "string", "description": "Payment instructions in English." },
+        "bkashInstructionBn": { "type": "string", "description": "Payment instructions in Bengali." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["appName", "bkashNumber", "updatedAt"]
+    },
+    "SponsorBanner": {
+      "title": "Sponsor Banner",
+      "description": "Home screen sponsor banner image, link URL, and toggle controlled live from admin panel.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Whether the sponsor banner is visible on Home." },
+        "imageUrl": { "type": "string", "description": "Optional HTTPS URL or compressed data URI for the banner image." },
+        "linkUrl": { "type": "string", "description": "Optional HTTPS target URL opened on tap." },
+        "title": { "type": "string", "description": "Optional banner headline label." },
+        "subtitle": { "type": "string", "description": "Optional banner sub-label." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["enabled", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Player account summary and saved Free Fire identity details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Google account display name." },
+        "email": { "type": "string", "description": "Google account email (PII)." },
+        "photoUrl": { "type": "string", "description": "Optional Google avatar URL." },
+        "ffName": { "type": "string", "description": "Optional saved Free Fire in-game name." },
+        "ffUid": { "type": "string", "description": "Optional saved Free Fire UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Public Free Fire tournament metadata without room credentials.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Tournament display title." },
+        "category": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD"] },
+        "mapName": { "type": "string", "description": "Free Fire map name." },
+        "scheduleText": { "type": "string", "description": "Formatted date and time label." },
+        "entryFee": { "type": "integer", "description": "Entry fee in BDT." },
+        "prizePool": { "type": "integer", "description": "Total prize pool in BDT." },
+        "perKillPrize": { "type": "integer", "description": "Per kill reward in BDT." },
+        "totalSlots": { "type": "integer", "description": "Maximum player/team slots." },
+        "filledSlots": { "type": "integer", "description": "Approved filled slots count." },
+        "status": { "type": "string", "enum": ["UPCOMING", "LIVE", "COMPLETED"] },
+        "rulesText": { "type": "string", "description": "Optional match rules." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "mapName", "scheduleText", "entryFee", "prizePool", "perKillPrize", "totalSlots", "filledSlots", "status", "createdAt", "updatedAt"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Player bKash manual payment registration with deterministic ID {tournamentId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string" },
+        "tournamentTitle": { "type": "string" },
+        "tournamentCategory": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD"] },
+        "tournamentMap": { "type": "string" },
+        "tournamentSchedule": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "ffName": { "type": "string" },
+        "ffUid": { "type": "string" },
+        "teamName": { "type": "string" },
+        "bkashNumber": { "type": "string" },
+        "trxId": { "type": "string" },
+        "entryFee": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "tournamentTitle", "tournamentCategory", "tournamentMap", "tournamentSchedule", "userId", "userName", "ffName", "ffUid", "bkashNumber", "trxId", "entryFee", "status", "createdAt", "updatedAt"]
+    },
+    "MatchRoom": {
+      "title": "Match Room",
+      "description": "Protected custom room ID and password accessible strictly to admin and APPROVED players.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "roomPassword": { "type": "string" },
+        "notice": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "roomId", "roomPassword", "updatedAt"]
+    },
+    "MatchResult": {
+      "title": "Match Result",
+      "description": "Published tournament leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string" },
+        "tournamentTitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD"] },
+        "playerName": { "type": "string" },
+        "ffUid": { "type": "string" },
+        "rank": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "prizeWon": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "tournamentTitle", "category", "playerName", "rank", "kills", "prizeWon", "publishedAt"]
+    }
+  },
+  "firestore": {
+    "/app_config/branding": {
+      "schema": { "$ref": "#/entities/AppBranding" },
+      "description": "Live branding config (name, logo, bKash number)."
+    },
+    "/app_config/sponsor": {
+      "schema": { "$ref": "#/entities/SponsorBanner" },
+      "description": "Live sponsor banner config."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile documents."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Public tournament metadata."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "Player tournament registrations with bKash TrxID."
+    },
+    "/match_rooms/{tournamentId}": {
+      "schema": { "$ref": "#/entities/MatchRoom" },
+      "description": "Protected room ID and password gated by APPROVED registration status."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/MatchResult" },
+      "description": "Published match results and leaderboard standings."
+    }
+  }
+}

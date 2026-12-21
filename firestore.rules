@@ -1,0 +1,269 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'majedbhuya@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isTimestampValid(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isSafeUrlOrDataImage(value, maxLen) {
+      return value is string && value.size() <= maxLen && (
+        value.size() == 0 ||
+        value.matches('^https://.*') ||
+        value.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isSafeHttpsUrl(value, maxLen) {
+      return value is string && value.size() <= maxLen && (
+        value.size() == 0 ||
+        value.matches('^https://.*')
+      );
+    }
+
+    function isValidCategory(value) {
+      return value in ['SOLO', 'DUO', 'SQUAD'];
+    }
+
+    function isValidTournamentStatus(value) {
+      return value in ['UPCOMING', 'LIVE', 'COMPLETED'];
+    }
+
+    function isValidRegStatus(value) {
+      return value in ['PENDING', 'APPROVED', 'REJECTED'];
+    }
+
+    // Validation helpers
+    function isValidBranding(data) {
+      return data.keys().hasAll(['appName', 'bkashNumber', 'updatedAt']) &&
+             data.keys().hasOnly(['appName', 'logoUrl', 'bkashNumber', 'bkashInstructionEn', 'bkashInstructionBn', 'updatedAt']) &&
+             data.appName is string && data.appName.size() >= 2 && data.appName.size() <= 50 &&
+             (!('logoUrl' in data) || isSafeUrlOrDataImage(data.logoUrl, 250000)) &&
+             data.bkashNumber is string && data.bkashNumber.size() >= 11 && data.bkashNumber.size() <= 15 &&
+             isOptionalString(data, 'bkashInstructionEn', 500) &&
+             isOptionalString(data, 'bkashInstructionBn', 500) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidSponsor(data) {
+      return data.keys().hasAll(['enabled', 'updatedAt']) &&
+             data.keys().hasOnly(['enabled', 'imageUrl', 'linkUrl', 'title', 'subtitle', 'updatedAt']) &&
+             data.enabled is bool &&
+             (!('imageUrl' in data) || isSafeUrlOrDataImage(data.imageUrl, 600000)) &&
+             (!('linkUrl' in data) || isSafeHttpsUrl(data.linkUrl, 500)) &&
+             isOptionalString(data, 'title', 80) &&
+             isOptionalString(data, 'subtitle', 120) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'ffName', 'ffUid', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isOptionalString(data, 'email', 150) &&
+             isOptionalString(data, 'photoUrl', 500) &&
+             isOptionalString(data, 'ffName', 40) &&
+             isOptionalString(data, 'ffUid', 20) &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidTournament(data) {
+      return data.keys().hasAll(['title', 'category', 'mapName', 'scheduleText', 'entryFee', 'prizePool', 'perKillPrize', 'totalSlots', 'filledSlots', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'category', 'mapName', 'scheduleText', 'entryFee', 'prizePool', 'perKillPrize', 'totalSlots', 'filledSlots', 'status', 'rulesText', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             isValidCategory(data.category) &&
+             data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
+             data.scheduleText is string && data.scheduleText.size() >= 2 && data.scheduleText.size() <= 80 &&
+             data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 100000 &&
+             data.prizePool is int && data.prizePool >= 0 && data.prizePool <= 10000000 &&
+             data.perKillPrize is int && data.perKillPrize >= 0 && data.perKillPrize <= 100000 &&
+             data.totalSlots is int && data.totalSlots >= 2 && data.totalSlots <= 100 &&
+             data.filledSlots is int && data.filledSlots >= 0 && data.filledSlots <= data.totalSlots &&
+             isValidTournamentStatus(data.status) &&
+             isOptionalString(data, 'rulesText', 1000) &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll(['tournamentId', 'tournamentTitle', 'tournamentCategory', 'tournamentMap', 'tournamentSchedule', 'userId', 'userName', 'ffName', 'ffUid', 'bkashNumber', 'trxId', 'entryFee', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['tournamentId', 'tournamentTitle', 'tournamentCategory', 'tournamentMap', 'tournamentSchedule', 'userId', 'userEmail', 'userName', 'ffName', 'ffUid', 'teamName', 'bkashNumber', 'trxId', 'entryFee', 'status', 'rejectionReason', 'createdAt', 'updatedAt']) &&
+             isValidId(data.tournamentId) &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 1 && data.tournamentTitle.size() <= 80 &&
+             isValidCategory(data.tournamentCategory) &&
+             data.tournamentMap is string && data.tournamentMap.size() >= 1 && data.tournamentMap.size() <= 40 &&
+             data.tournamentSchedule is string && data.tournamentSchedule.size() >= 1 && data.tournamentSchedule.size() <= 80 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isOptionalString(data, 'userEmail', 150) &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.ffName is string && data.ffName.size() >= 2 && data.ffName.size() <= 40 &&
+             data.ffUid is string && data.ffUid.size() >= 5 && data.ffUid.size() <= 20 && data.ffUid.matches('^[0-9]+$') &&
+             isOptionalString(data, 'teamName', 40) &&
+             data.bkashNumber is string && data.bkashNumber.size() >= 11 && data.bkashNumber.size() <= 15 && data.bkashNumber.matches('^[0-9+]+$') &&
+             data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 30 &&
+             data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 100000 &&
+             isValidRegStatus(data.status) &&
+             isOptionalString(data, 'rejectionReason', 200) &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidMatchRoom(data) {
+      return data.keys().hasAll(['tournamentId', 'roomId', 'roomPassword', 'updatedAt']) &&
+             data.keys().hasOnly(['tournamentId', 'roomId', 'roomPassword', 'notice', 'updatedAt']) &&
+             isValidId(data.tournamentId) &&
+             data.roomId is string && data.roomId.size() <= 50 &&
+             data.roomPassword is string && data.roomPassword.size() <= 50 &&
+             isOptionalString(data, 'notice', 300) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidResult(data) {
+      return data.keys().hasAll(['tournamentId', 'tournamentTitle', 'category', 'playerName', 'rank', 'kills', 'prizeWon', 'publishedAt']) &&
+             data.keys().hasOnly(['tournamentId', 'tournamentTitle', 'category', 'playerName', 'ffUid', 'rank', 'kills', 'prizeWon', 'publishedAt']) &&
+             isValidId(data.tournamentId) &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 1 && data.tournamentTitle.size() <= 80 &&
+             isValidCategory(data.category) &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50 &&
+             isOptionalString(data, 'ffUid', 20) &&
+             data.rank is int && data.rank >= 1 && data.rank <= 100 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 100 &&
+             data.prizeWon is int && data.prizeWon >= 0 && data.prizeWon <= 10000000 &&
+             isTimestampValid(data.publishedAt);
+    }
+
+    // Helper verifying player's registration for tournamentId is APPROVED
+    function isApprovedForTournament(tournamentId) {
+      let regPath = /databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid);
+      return exists(regPath) && get(regPath).data.status == 'APPROVED';
+    }
+
+    // 1. Live Branding & bKash Settings
+    match /app_config/branding {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin() && isValidBranding(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // 2. Live Sponsor Banner Settings
+    match /app_config/sponsor {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin() && isValidSponsor(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // 3. Player Profiles (PII isolated to owner & admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       isValidUserProfile(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         (request.auth.uid == userId &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'ffName', 'ffUid', 'updatedAt'])) ||
+                         (isAdmin() &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt)
+                       );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 4. Tournaments (public metadata only; NO room credentials)
+    match /tournaments/{tournamentId} {
+      allow get: if isSignedIn() && isValidId(tournamentId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(tournamentId) && isValidTournament(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(tournamentId) &&
+                       isValidTournament(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // 5. Registrations (deterministic ID: {tournamentId}_{userId})
+    match /registrations/{registrationId} {
+      allow get: if isSignedIn() && isValidId(registrationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(registrationId) &&
+                       isValidRegistration(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       registrationId == (incoming().tournamentId + '_' + request.auth.uid) &&
+                       incoming().status == 'PENDING' &&
+                       !('rejectionReason' in incoming()) &&
+                       exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
+                       get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.status != 'COMPLETED' &&
+                       get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.filledSlots < get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.totalSlots &&
+                       incoming().entryFee == get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.entryFee;
+      allow update: if isAdmin() &&
+                       isValidId(registrationId) &&
+                       isValidRegistration(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().tournamentId == existing().tournamentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(registrationId);
+    }
+
+    // 6. Protected Room ID & Password (Admin + APPROVED players ONLY)
+    match /match_rooms/{tournamentId} {
+      allow get: if isSignedIn() && isValidId(tournamentId) && (isAdmin() || isApprovedForTournament(tournamentId));
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+                               isValidId(tournamentId) &&
+                               isValidMatchRoom(incoming()) &&
+                               incoming().tournamentId == tournamentId;
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // 7. Match Results & Leaderboard
+    match /results/{resultId} {
+      allow get: if isSignedIn() && isValidId(resultId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(resultId) && isValidResult(incoming());
+      allow update: if isAdmin() && isValidId(resultId) && isValidResult(incoming());
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+  }
+}
