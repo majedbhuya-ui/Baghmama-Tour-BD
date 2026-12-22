@@ -610,3 +610,64 @@ test("Banned player is strictly locked out of registrations, wallet actions, and
   );
 });
 
+test("Player can edit own profile (name, safe data:image/https photoUrl, ffName, ffUid) without touching balance", async () => {
+  const ts = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      email: "alice@example.com",
+      photoUrl: "https://example.com/google.jpg",
+      walletBalance: 250,
+      banned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const alice = playerDb(PLAYER_A);
+  const nowTs = new Date(Date.now() - 500);
+
+  // Valid update with base64 compressed JPEG data URI
+  await assertSucceeds(
+    alice.collection("users").doc(PLAYER_A).update({
+      displayName: "Bagh Mama Pro",
+      photoUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      ffName: "BMPro",
+      ffUid: "987654321",
+      updatedAt: nowTs,
+    })
+  );
+
+  // Valid reset to HTTPS URL
+  await assertSucceeds(
+    alice.collection("users").doc(PLAYER_A).update({
+      photoUrl: "https://example.com/google.jpg",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Reject unsafe photoUrl schemes
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).update({
+      photoUrl: "javascript:alert(1)",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).update({
+      photoUrl: "http://insecure.example.com/pic.png",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Reject updating profile alongside walletBalance tampering
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).update({
+      displayName: "Hacker",
+      walletBalance: 99999,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});

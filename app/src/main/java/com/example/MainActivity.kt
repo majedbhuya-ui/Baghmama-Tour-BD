@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.isVerifiedAdmin
 import com.example.data.AppLanguage
 import com.example.data.LanguagePreferences
+import com.example.data.RegistrationStatus
 import com.example.data.Tournament
 import com.example.data.TournamentRepository
 import com.example.data.UiState
@@ -76,6 +77,7 @@ import com.example.ui.HomeScreen
 import com.example.ui.LeaderboardScreen
 import com.example.ui.MainViewModel
 import com.example.ui.MyMatchesScreen
+import com.example.ui.ProfileBottomSheet
 import com.example.ui.RegistrationBottomSheet
 import com.example.ui.TopBrandBar
 import com.example.ui.WalletScreen
@@ -222,6 +224,7 @@ private fun AuthenticatedAppShell(
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var selectedTournamentToJoin by remember { mutableStateOf<Tournament?>(null) }
+    var showProfileSheet by remember { mutableStateOf(false) }
 
     // Return to Home on back press when on secondary tabs
     BackHandler(enabled = currentTab != AppTab.HOME) {
@@ -231,6 +234,11 @@ private fun AuthenticatedAppShell(
     val myRegistrations = (myRegistrationsState as? UiState.Success)?.data ?: emptyList()
     val allTournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
     val allResults = (resultsState as? UiState.Success)?.data ?: emptyList()
+    val effectiveDisplayName = userProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: user.displayName?.takeIf { it.isNotBlank() }
+        ?: "Player"
+    val effectivePhotoUrl = userProfile?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: user.photoUrl?.toString().orEmpty()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -249,12 +257,12 @@ private fun AuthenticatedAppShell(
                     language = language,
                     isAdmin = isAdmin,
                     walletBalance = userProfile?.walletBalance ?: 0L,
+                    userPhotoUrl = effectivePhotoUrl,
+                    userDisplayName = effectiveDisplayName,
                     strings = strings,
                     onWalletClick = { currentTab = AppTab.WALLET },
-                    onLanguageChange = { vm.setLanguage(it) },
-                    onSignOutClick = {
-                        com.example.auth.signOutUser(credentialManager, scope)
-                    }
+                    onProfileClick = { showProfileSheet = true },
+                    onLanguageChange = { vm.setLanguage(it) }
                 )
             },
             bottomBar = {
@@ -439,6 +447,34 @@ private fun AuthenticatedAppShell(
                     }
                 )
             }
+        )
+    }
+
+    if (showProfileSheet) {
+        ProfileBottomSheet(
+            userProfile = userProfile,
+            googleEmail = user.email.orEmpty(),
+            googlePhotoUrl = user.photoUrl?.toString().orEmpty(),
+            googleDisplayName = user.displayName.orEmpty(),
+            totalMatchesJoined = myRegistrations.size,
+            approvedMatchesCount = myRegistrations.count { it.statusEnum == RegistrationStatus.APPROVED },
+            isBusy = isBusy,
+            strings = strings,
+            onToast = { vm.showToast(it) },
+            onSaveProfile = { newName, newPhoto, newFfName, newFfUid ->
+                vm.updateProfile(
+                    displayName = newName,
+                    photoUrl = newPhoto,
+                    ffName = newFfName,
+                    ffUid = newFfUid,
+                    successMsg = strings.profileSavedMsg,
+                    onSuccess = { showProfileSheet = false }
+                )
+            },
+            onSignOut = {
+                com.example.auth.signOutUser(credentialManager, scope)
+            },
+            onDismiss = { showProfileSheet = false }
         )
     }
 }

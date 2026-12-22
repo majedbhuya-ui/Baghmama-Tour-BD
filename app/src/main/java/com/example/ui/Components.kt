@@ -217,10 +217,12 @@ fun TopBrandBar(
     language: AppLanguage,
     isAdmin: Boolean,
     walletBalance: Long,
+    userPhotoUrl: String,
+    userDisplayName: String,
     strings: AppStrings,
     onWalletClick: () -> Unit,
+    onProfileClick: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
-    onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -318,14 +320,14 @@ fun TopBrandBar(
                 onLanguageChange = onLanguageChange
             )
             IconButton(
-                onClick = onSignOutClick,
-                modifier = Modifier.testTag("sign_out_button")
+                onClick = onProfileClick,
+                modifier = Modifier.testTag("top_profile_button")
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Logout,
-                    contentDescription = strings.signOut,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
+                UserAvatar(
+                    photoUrl = userPhotoUrl,
+                    displayName = userDisplayName,
+                    size = 34.dp,
+                    borderColor = if (isAdmin) VictoryGold else FireOrange
                 )
             }
         }

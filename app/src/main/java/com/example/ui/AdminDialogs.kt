@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -540,7 +541,7 @@ fun BanUserDialog(
 fun AdjustWalletDialog(
     userName: String,
     currentBalance: Long?,
-    defaultType: WalletTxType = WalletTxType.REFUND,
+    defaultType: WalletTxType = WalletTxType.ADMIN_CREDIT,
     defaultAmount: String = "",
     defaultNote: String = "",
     strings: AppStrings,
@@ -551,6 +552,12 @@ fun AdjustWalletDialog(
     var amountText by remember { mutableStateOf(defaultAmount) }
     var note by remember { mutableStateOf(defaultNote) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val parsedAmount = amountText.toLongOrNull() ?: 0L
+    val isDebit = selectedType == WalletTxType.ADMIN_DEBIT
+    val projectedBalance = currentBalance?.let {
+        if (isDebit) it - parsedAmount else it + parsedAmount
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -570,32 +577,151 @@ fun AdjustWalletDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (currentBalance != null) {
-                    Text(
-                        text = "${strings.walletBalanceLabel}: ${strings.bdtSymbol}$currentBalance",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VictoryGold
-                    )
+                    androidx.compose.material3.Surface(
+                        color = CharcoalSurfaceHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(strings.walletBalanceLabel, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(
+                                    text = "${strings.bdtSymbol}$currentBalance",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VictoryGold
+                                )
+                            }
+                            if (parsedAmount > 0L && projectedBalance != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(strings.newBalancePreview, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text(
+                                        text = "${strings.bdtSymbol}$projectedBalance",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            projectedBalance < 0L -> CrimsonError
+                                            isDebit -> com.example.ui.theme.FireOrangeLight
+                                            else -> EmeraldLive
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                // Clear 2-column row for Deposit / Withdraw, plus Refund underneath
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(
-                        WalletTxType.REFUND to strings.refundToWallet,
                         WalletTxType.ADMIN_CREDIT to strings.creditAdd,
                         WalletTxType.ADMIN_DEBIT to strings.debitDeduct
                     ).forEach { (type, label) ->
+                        val selected = selectedType == type
                         FilterChip(
-                            selected = selectedType == type,
+                            selected = selected,
                             onClick = { selectedType = type; errorMsg = null },
-                            label = { Text(label, maxLines = 1) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = CharcoalSurfaceHigh,
                                 labelColor = TextSecondary,
                                 selectedContainerColor = if (type == WalletTxType.ADMIN_DEBIT) CrimsonError else EmeraldLive,
                                 selectedLabelColor = if (type == WalletTxType.ADMIN_DEBIT) TextPrimary else androidx.compose.ui.graphics.Color(0xFF071A10)
                             ),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
                         )
                     }
                 }
+                FilterChip(
+                    selected = selectedType == WalletTxType.REFUND,
+                    onClick = { selectedType = WalletTxType.REFUND; errorMsg = null },
+                    label = {
+                        Text(
+                            text = strings.refundToWallet,
+                            maxLines = 1,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CharcoalSurfaceHigh,
+                        labelColor = TextSecondary,
+                        selectedContainerColor = VictoryGold,
+                        selectedLabelColor = androidx.compose.ui.graphics.Color(0xFF1F1600)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                )
+
+                // Quick amount buttons (+ Max/All for Withdraw)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(50L, 100L, 200L, 500L).forEach { amt ->
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { amountText = amt.toString(); errorMsg = null },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (amountText == amt.toString()) FireOrange else CardBorderSubtle
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = "${strings.bdtSymbol}$amt",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (amountText == amt.toString()) com.example.ui.theme.FireOrangeLight else TextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (isDebit && currentBalance != null && currentBalance > 0L) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { amountText = currentBalance.toString(); errorMsg = null },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CrimsonError),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = strings.fullBalanceBtn,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CrimsonError,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 EsportsTextField(
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() }; errorMsg = null },
@@ -620,20 +746,134 @@ fun AdjustWalletDialog(
                     val amt = amountText.toLongOrNull() ?: 0L
                     when {
                         amt !in 1L..1_000_000L -> errorMsg = strings.invalidAmount
-                        selectedType == WalletTxType.ADMIN_DEBIT && currentBalance != null && amt > currentBalance ->
+                        isDebit && currentBalance != null && amt > currentBalance ->
                             errorMsg = strings.insufficientBalance
                         else -> onConfirm(selectedType, amt, note.trim())
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = FireOrange),
-                shape = RoundedCornerShape(10.dp)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when (selectedType) {
+                        WalletTxType.ADMIN_DEBIT -> CrimsonError
+                        WalletTxType.ADMIN_CREDIT -> EmeraldLive
+                        else -> FireOrange
+                    },
+                    contentColor = if (selectedType == WalletTxType.ADMIN_CREDIT) {
+                        androidx.compose.ui.graphics.Color(0xFF071A10)
+                    } else TextPrimary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.height(48.dp)
             ) {
-                Text(strings.save, color = TextPrimary, fontWeight = FontWeight.Bold)
+                val actionText = when (selectedType) {
+                    WalletTxType.ADMIN_CREDIT -> strings.adminDepositBtn
+                    WalletTxType.ADMIN_DEBIT -> strings.adminWithdrawBtn
+                    else -> strings.refundToWallet
+                }
+                Text(actionText, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
                 Text(strings.cancel, color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun UserWalletHistoryDialog(
+    user: UserProfile,
+    transactions: List<WalletTransaction>,
+    strings: AppStrings,
+    onDismiss: () -> Unit
+) {
+    val isBn = strings.language == com.example.data.AppLanguage.BN
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Column {
+                Text(
+                    text = user.displayName.ifBlank { user.email },
+                    color = VictoryGold,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${strings.userTxHistoryTitle} • ${strings.bdtSymbol}${user.walletBalance}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        },
+        text = {
+            if (transactions.isEmpty()) {
+                Text(
+                    text = strings.noWalletTxTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    transactions.forEach { tx ->
+                        val typeLabel = if (isBn) tx.typeEnum.labelBn else tx.typeEnum.labelEn
+                        androidx.compose.material3.Surface(
+                            color = CharcoalSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CardBorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "$typeLabel (${tx.status})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val detail = listOfNotNull(
+                                        tx.note.takeIf { it.isNotBlank() },
+                                        tx.bkashNumber.takeIf { it.isNotBlank() }?.let { "bKash: $it" },
+                                        tx.trxId.takeIf { it.isNotBlank() }?.let { "TrxID: $it" }
+                                    ).joinToString(" • ")
+                                    if (detail.isNotBlank()) {
+                                        Text(
+                                            text = detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${if (tx.isCredit) "+" else "-"}${strings.bdtSymbol}${tx.amount}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tx.isCredit) EmeraldLive else com.example.ui.theme.FireOrangeLight
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = FireOrange),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(strings.close, color = TextPrimary, fontWeight = FontWeight.Bold)
             }
         }
     )

@@ -16,11 +16,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -207,7 +210,9 @@ fun AdminUserCard(
     isBusy: Boolean,
     isSelfAdmin: Boolean,
     onBanToggleClick: () -> Unit,
-    onAdjustWalletClick: () -> Unit
+    onDepositClick: () -> Unit,
+    onWithdrawClick: () -> Unit,
+    onHistoryClick: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -225,20 +230,12 @@ fun AdminUserCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(if (user.banned) CrimsonDark else CharcoalSurfaceHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = user.displayName.take(1).uppercase().ifBlank { "P" },
-                        color = if (user.banned) CrimsonError else FireOrangeLight,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                }
+                UserAvatar(
+                    photoUrl = user.photoUrl,
+                    displayName = user.displayName,
+                    size = 44.dp,
+                    borderColor = if (user.banned) CrimsonError else FireOrange
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -313,23 +310,63 @@ fun AdminUserCard(
                 )
             }
 
+            // Row 1: Direct Deposit & Withdraw wallet controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = onAdjustWalletClick,
+                    onClick = onDepositClick,
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = FireOrange, contentColor = TextPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldLive, contentColor = Color(0xFF071A10)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("admin_wallet_btn_${user.userId}")
+                        .testTag("admin_deposit_btn_${user.userId}")
                 ) {
-                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.adjustWallet, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(strings.adminDepositBtn, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Button(
+                    onClick = onWithdrawClick,
+                    enabled = !isBusy && user.walletBalance > 0L,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BkashPink,
+                        contentColor = TextPrimary,
+                        disabledContainerColor = CharcoalSurfaceHigh,
+                        disabledContentColor = TextMuted
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_withdraw_btn_${user.userId}")
+                ) {
+                    Icon(Icons.Filled.RemoveCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.adminWithdrawBtn, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+
+            // Row 2: Wallet History & Ban/Unban
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onHistoryClick,
+                    border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_history_btn_${user.userId}")
+                ) {
+                    Icon(Icons.Filled.History, contentDescription = null, tint = VictoryGold, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.walletHistoryBtn, color = VictoryGold, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 if (!isSelfAdmin) {
                     OutlinedButton(

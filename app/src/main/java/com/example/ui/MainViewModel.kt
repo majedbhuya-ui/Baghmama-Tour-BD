@@ -265,6 +265,27 @@ class MainViewModel(
         }
     }
 
+    fun updateProfile(
+        displayName: String,
+        photoUrl: String,
+        ffName: String,
+        ffUid: String,
+        successMsg: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.updateCurrentUserProfile(displayName, photoUrl, ffName, ffUid)
+            _isBusy.value = false
+            result.onSuccess {
+                showToast(successMsg)
+                onSuccess()
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "Profile update failed.")
+            }
+        }
+    }
+
     // ---- ADMIN ACTIONS ----
 
     fun saveBranding(

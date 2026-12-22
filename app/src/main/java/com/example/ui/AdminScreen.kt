@@ -136,7 +136,8 @@ fun AdminScreen(
     var refundingReg by remember { mutableStateOf<Registration?>(null) }
     var rejectingWalletTx by remember { mutableStateOf<WalletTransaction?>(null) }
     var banTargetUser by remember { mutableStateOf<UserProfile?>(null) }
-    var walletTargetUser by remember { mutableStateOf<UserProfile?>(null) }
+    var walletTargetAction by remember { mutableStateOf<Pair<UserProfile, WalletTxType>?>(null) }
+    var historyTargetUser by remember { mutableStateOf<UserProfile?>(null) }
     var showPublishResultDialog by remember { mutableStateOf(false) }
 
     var paymentFilter by remember { mutableStateOf<RegistrationStatus?>(RegistrationStatus.PENDING) }
@@ -666,6 +667,29 @@ fun AdminScreen(
                 }
 
                 3 -> {
+                    // Quick 1-tap banner jumping straight to Users Wallet Control (Direct Deposit/Withdraw)
+                    item(key = "wallet_users_banner") {
+                        OutlinedButton(
+                            onClick = { subTab = 4 },
+                            border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_open_users_wallet_btn")
+                        ) {
+                            Icon(Icons.Filled.People, contentDescription = null, tint = VictoryGold, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.openUsersWalletBanner,
+                                color = VictoryGold,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
                     // Wallet Deposit/Withdraw Requests Tab
                     item(key = "wallet_filters") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -756,7 +780,9 @@ fun AdminScreen(
                                 isBusy = isBusy,
                                 isSelfAdmin = u.email.equals(ADMIN_EMAIL, ignoreCase = true),
                                 onBanToggleClick = { banTargetUser = u },
-                                onAdjustWalletClick = { walletTargetUser = u }
+                                onDepositClick = { walletTargetAction = u to WalletTxType.ADMIN_CREDIT },
+                                onWithdrawClick = { walletTargetAction = u to WalletTxType.ADMIN_DEBIT },
+                                onHistoryClick = { historyTargetUser = u }
                             )
                         }
                     }
@@ -916,13 +942,13 @@ fun AdminScreen(
         )
     }
 
-    walletTargetUser?.let { target ->
+    walletTargetAction?.let { (target, defaultType) ->
         AdjustWalletDialog(
             userName = target.displayName.ifBlank { target.email },
             currentBalance = target.walletBalance,
-            defaultType = WalletTxType.REFUND,
+            defaultType = defaultType,
             strings = strings,
-            onDismiss = { walletTargetUser = null },
+            onDismiss = { walletTargetAction = null },
             onConfirm = { type, amount, note ->
                 viewModel.adjustUserWallet(
                     targetUserId = target.userId,
@@ -932,9 +958,21 @@ fun AdminScreen(
                     amount = amount,
                     note = note,
                     successMsg = strings.walletAdjustedMsg,
-                    onDone = { walletTargetUser = null }
+                    onDone = { walletTargetAction = null }
                 )
             }
+        )
+    }
+
+    historyTargetUser?.let { target ->
+        val userTxs = remember(allWalletTransactions, target.userId) {
+            allWalletTransactions.filter { it.userId == target.userId }
+        }
+        UserWalletHistoryDialog(
+            user = target,
+            transactions = userTxs,
+            strings = strings,
+            onDismiss = { historyTargetUser = null }
         )
     }
 

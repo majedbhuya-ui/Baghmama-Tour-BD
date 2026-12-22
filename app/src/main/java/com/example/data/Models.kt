@@ -63,8 +63,8 @@ enum class WalletTxType(val labelEn: String, val labelBn: String) {
     WITHDRAW("Withdraw", "উইথড্র"),
     MATCH_ENTRY("Match Entry", "ম্যাচ এন্ট্রি"),
     REFUND("Refund", "রিফান্ড"),
-    ADMIN_CREDIT("Admin Credit", "অ্যাডমিন অ্যাড"),
-    ADMIN_DEBIT("Admin Debit", "অ্যাডমিন ডিডাক্ট");
+    ADMIN_CREDIT("Admin Deposit", "অ্যাডমিন ডিপোজিট"),
+    ADMIN_DEBIT("Admin Withdraw", "অ্যাডমিন উইথড্র");
 
     companion object {
         fun safeValueOf(raw: String?): WalletTxType =

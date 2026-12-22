@@ -123,7 +123,7 @@ service cloud.firestore {
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              isOptionalString(data, 'email', 150) &&
-             isOptionalString(data, 'photoUrl', 500) &&
+             (!('photoUrl' in data) || isSafeUrlOrDataImage(data.photoUrl, 250000)) &&
              isOptionalString(data, 'ffName', 40) &&
              isOptionalString(data, 'ffUid', 20) &&
              (!('walletBalance' in data) || (data.walletBalance is int && data.walletBalance >= 0 && data.walletBalance <= 10000000)) &&

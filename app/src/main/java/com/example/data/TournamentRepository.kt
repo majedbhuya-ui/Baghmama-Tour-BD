@@ -89,19 +89,80 @@ class TournamentRepository(
                 )
                 docRef.set(payload).await()
             } else {
-                val update = mapOf(
-                    "displayName" to (user.displayName?.takeIf { it.isNotBlank() } ?: existing.getString("displayName") ?: "Player"),
-                    "email" to (user.email ?: ""),
-                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(update).await()
+                val savedName = existing.getString("displayName")?.trim()
+                val savedPhoto = existing.getString("photoUrl")?.trim()
+                val savedEmail = existing.getString("email")?.trim()
+                val newEmail = user.email?.trim().orEmpty()
+
+                val updates = mutableMapOf<String, Any>()
+                if (savedName.isNullOrBlank()) {
+                    updates["displayName"] = user.displayName?.takeIf { it.isNotBlank() } ?: "Player"
+                }
+                if (savedPhoto.isNullOrBlank() && !user.photoUrl?.toString().isNullOrBlank()) {
+                    updates["photoUrl"] = user.photoUrl.toString()
+                }
+                if (newEmail.isNotBlank() && savedEmail != newEmail) {
+                    updates["email"] = newEmail
+                }
+                if (updates.isNotEmpty()) {
+                    updates["updatedAt"] = FieldValue.serverTimestamp()
+                    docRef.update(updates).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCurrentUserProfile(
+        displayName: String,
+        photoUrl: String,
+        ffName: String,
+        ffUid: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "anon"}"
+        return try {
+            val currentUser = auth.currentUser ?: error("User not signed in")
+            val cleanName = displayName.trim()
+            val cleanPhoto = photoUrl.trim()
+            val cleanFfName = ffName.trim()
+            val cleanFfUid = ffUid.trim()
+
+            require(cleanName.length in 1..80) { "Name must be 1–80 characters" }
+            if (cleanFfName.isNotEmpty()) {
+                require(cleanFfName.length <= 40) { "Free Fire name max 40 characters" }
+            }
+            if (cleanFfUid.isNotEmpty()) {
+                require(cleanFfUid.matches(Regex("^[0-9]{5,20}$"))) { "Free Fire UID must be 5–20 digits" }
+            }
+            if (cleanPhoto.isNotEmpty()) {
+                val safe = cleanPhoto.startsWith("https://") ||
+                    cleanPhoto.startsWith("data:image/jpeg;base64,") ||
+                    cleanPhoto.startsWith("data:image/jpg;base64,") ||
+                    cleanPhoto.startsWith("data:image/png;base64,") ||
+                    cleanPhoto.startsWith("data:image/webp;base64,")
+                require(safe && cleanPhoto.length <= 250_000) { "Invalid or oversized profile image." }
+            }
+
+            db.collection("users").document(currentUser.uid).update(
+                mapOf(
+                    "displayName" to cleanName,
+                    "photoUrl" to cleanPhoto,
+                    "ffName" to cleanFfName,
+                    "ffUid" to cleanFfUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
