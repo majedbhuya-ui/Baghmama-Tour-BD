@@ -671,3 +671,77 @@ test("Player can edit own profile (name, safe data:image/https photoUrl, ffName,
     })
   );
 });
+
+test("Admin can withdraw (ADMIN_DEBIT) user balance down to 0; negative balance & player forgery denied", async () => {
+  const ts = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "BugUser",
+      email: "bug@example.com",
+      walletBalance: 500,
+      banned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const admin = adminDb();
+  const alice = playerDb(PLAYER_A);
+  const nowTs = new Date(Date.now() - 500);
+
+  // Player CANNOT forge ADMIN_DEBIT or ADMIN_CREDIT transaction
+  await assertFails(
+    alice.collection("wallet_transactions").doc("fake_debit").set({
+      userId: PLAYER_A,
+      userName: "BugUser",
+      type: "ADMIN_DEBIT",
+      amount: 100,
+      status: "APPROVED",
+      note: "Forged",
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    })
+  );
+  await assertFails(
+    alice.collection("wallet_transactions").doc("fake_credit").set({
+      userId: PLAYER_A,
+      userName: "BugUser",
+      type: "ADMIN_CREDIT",
+      amount: 1000,
+      status: "APPROVED",
+      note: "Forged",
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    })
+  );
+
+  // Even admin CANNOT set a negative walletBalance
+  await assertFails(
+    admin.collection("users").doc(PLAYER_A).update({
+      walletBalance: -50,
+      updatedAt: nowTs,
+    })
+  );
+
+  // Admin CAN atomically withdraw full bugged balance to 0 with ADMIN_DEBIT log
+  const batch = admin.batch();
+  batch.update(admin.collection("users").doc(PLAYER_A), {
+    walletBalance: 0,
+    updatedAt: nowTs,
+  });
+  batch.set(admin.collection("wallet_transactions").doc("admin_wd_1"), {
+    userId: PLAYER_A,
+    userEmail: "bug@example.com",
+    userName: "BugUser",
+    type: "ADMIN_DEBIT",
+    amount: 500,
+    status: "APPROVED",
+    note: "Bug exploit deduction",
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+  await assertSucceeds(batch.commit());
+});
+

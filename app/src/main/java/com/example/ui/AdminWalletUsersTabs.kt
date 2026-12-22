@@ -74,7 +74,8 @@ fun AdminWalletTxCard(
     isBusy: Boolean,
     onCopy: (String) -> Unit,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onDeductClick: (() -> Unit)? = null
 ) {
     val isBn = strings.language == AppLanguage.BN
     val status = tx.statusEnum
@@ -197,6 +198,21 @@ fun AdminWalletTxCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(strings.reject, color = CrimsonError, fontWeight = FontWeight.Bold)
                     }
+                }
+            } else if (status == WalletTxStatus.APPROVED && isCredit && onDeductClick != null) {
+                OutlinedButton(
+                    onClick = onDeductClick,
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_tx_reverse_${tx.id}")
+                ) {
+                    Icon(Icons.Filled.RemoveCircle, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.reverseWithdrawBtn, color = CrimsonError, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -333,7 +349,7 @@ fun AdminUserCard(
                     onClick = onWithdrawClick,
                     enabled = !isBusy && user.walletBalance > 0L,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = BkashPink,
+                        containerColor = CrimsonError,
                         contentColor = TextPrimary,
                         disabledContainerColor = CharcoalSurfaceHigh,
                         disabledContentColor = TextMuted
@@ -346,7 +362,11 @@ fun AdminUserCard(
                 ) {
                     Icon(Icons.Filled.RemoveCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.adminWithdrawBtn, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        text = if (user.walletBalance > 0L) strings.adminWithdrawBtn else strings.balanceZeroHint,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
 

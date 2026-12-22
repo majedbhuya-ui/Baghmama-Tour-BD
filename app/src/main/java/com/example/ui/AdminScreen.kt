@@ -20,8 +20,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -136,12 +139,14 @@ fun AdminScreen(
     var refundingReg by remember { mutableStateOf<Registration?>(null) }
     var rejectingWalletTx by remember { mutableStateOf<WalletTransaction?>(null) }
     var banTargetUser by remember { mutableStateOf<UserProfile?>(null) }
-    var walletTargetAction by remember { mutableStateOf<Pair<UserProfile, WalletTxType>?>(null) }
+    var walletTargetAction by remember { mutableStateOf<AdminWalletAction?>(null) }
+    var selectUserDialogMode by remember { mutableStateOf<WalletTxType?>(null) }
     var historyTargetUser by remember { mutableStateOf<UserProfile?>(null) }
     var showPublishResultDialog by remember { mutableStateOf(false) }
 
     var paymentFilter by remember { mutableStateOf<RegistrationStatus?>(RegistrationStatus.PENDING) }
     var walletStatusFilter by remember { mutableStateOf<WalletTxStatus?>(WalletTxStatus.PENDING) }
+    var walletTypeFilter by remember { mutableStateOf<String>("ALL") }
     var userSearchQuery by remember { mutableStateOf("") }
 
     // Overview form state synced from Firestore
@@ -213,6 +218,12 @@ fun AdminScreen(
     }
     val pendingWalletCount = remember(allWalletTransactions) {
         allWalletTransactions.count { it.statusEnum == WalletTxStatus.PENDING }
+    }
+    val totalUsersBalance = remember(allUsers) {
+        allUsers.sumOf { it.walletBalance }
+    }
+    val fundedUsersCount = remember(allUsers) {
+        allUsers.count { it.walletBalance > 0L }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -667,54 +678,155 @@ fun AdminScreen(
                 }
 
                 3 -> {
-                    // Quick 1-tap banner jumping straight to Users Wallet Control (Direct Deposit/Withdraw)
-                    item(key = "wallet_users_banner") {
-                        OutlinedButton(
-                            onClick = { subTab = 4 },
-                            border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.7f)),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_open_users_wallet_btn")
+                    // Wallet Health Summary + Direct Admin Deposit/Withdraw User Pickers
+                    item(key = "wallet_summary_controls") {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+                            border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.People, contentDescription = null, tint = VictoryGold, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.openUsersWalletBanner,
-                                color = VictoryGold,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = VictoryGold,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = strings.totalUsersBalanceLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = TextSecondary
+                                            )
+                                            Text(
+                                                text = "$fundedUsersCount ${strings.fundedUsersCountLabel}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextMuted
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${strings.bdtSymbol}$totalUsersBalance",
+                                        fontFamily = RajdhaniFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 24.sp,
+                                        color = VictoryGold
+                                    )
+                                }
 
-                    // Wallet Deposit/Withdraw Requests Tab
-                    item(key = "wallet_filters") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                WalletTxStatus.PENDING to strings.pending,
-                                WalletTxStatus.APPROVED to strings.approved,
-                                WalletTxStatus.REJECTED to strings.rejected
-                            ).forEach { (st, label) ->
-                                FilterChip(
-                                    selected = walletStatusFilter == st,
-                                    onClick = { walletStatusFilter = st },
-                                    label = { Text(label, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = CharcoalSurfaceHigh,
-                                        labelColor = TextSecondary,
-                                        selectedContainerColor = FireOrange,
-                                        selectedLabelColor = TextPrimary
-                                    ),
-                                    modifier = Modifier.height(48.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { selectUserDialogMode = WalletTxType.ADMIN_CREDIT },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = EmeraldLive,
+                                            contentColor = Color(0xFF071A10)
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_wallet_pick_deposit_btn")
+                                    ) {
+                                        Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(strings.pickUserForDepositBtn, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = { selectUserDialogMode = WalletTxType.ADMIN_DEBIT },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = CrimsonError,
+                                            contentColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_wallet_pick_withdraw_btn")
+                                    ) {
+                                        Icon(Icons.Filled.RemoveCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(strings.pickUserForWithdrawBtn, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
+                                    }
+                                }
                             }
                         }
                     }
 
-                    val filteredTx = allWalletTransactions.filter { walletStatusFilter == null || it.statusEnum == walletStatusFilter }
+                    // Wallet Deposit/Withdraw Status & Type Filters
+                    item(key = "wallet_filters") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    WalletTxStatus.PENDING to strings.pending,
+                                    WalletTxStatus.APPROVED to strings.approved,
+                                    WalletTxStatus.REJECTED to strings.rejected
+                                ).forEach { (st, label) ->
+                                    FilterChip(
+                                        selected = walletStatusFilter == st,
+                                        onClick = { walletStatusFilter = st },
+                                        label = { Text(label, maxLines = 1) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = CharcoalSurfaceHigh,
+                                            labelColor = TextSecondary,
+                                            selectedContainerColor = FireOrange,
+                                            selectedLabelColor = TextPrimary
+                                        ),
+                                        modifier = Modifier.height(48.dp)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    "ALL" to strings.filterAll,
+                                    "DEPOSIT" to strings.filterDeposit,
+                                    "WITHDRAW" to strings.filterWithdraw,
+                                    "ADMIN" to strings.filterAdminAdjust
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = walletTypeFilter == key,
+                                        onClick = { walletTypeFilter = key },
+                                        label = { Text(label, maxLines = 1, fontSize = 12.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = CharcoalSurfaceHigh,
+                                            labelColor = TextSecondary,
+                                            selectedContainerColor = VictoryGold.copy(alpha = 0.25f),
+                                            selectedLabelColor = VictoryGold
+                                        ),
+                                        modifier = Modifier.height(48.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val filteredTx = allWalletTransactions.filter { tx ->
+                        val statusOk = walletStatusFilter == null || tx.statusEnum == walletStatusFilter
+                        val typeOk = when (walletTypeFilter) {
+                            "DEPOSIT" -> tx.typeEnum == WalletTxType.DEPOSIT
+                            "WITHDRAW" -> tx.typeEnum == WalletTxType.WITHDRAW
+                            "ADMIN" -> tx.typeEnum == WalletTxType.ADMIN_CREDIT ||
+                                tx.typeEnum == WalletTxType.ADMIN_DEBIT ||
+                                tx.typeEnum == WalletTxType.REFUND
+                            else -> true
+                        }
+                        statusOk && typeOk
+                    }
                     if (filteredTx.isEmpty()) {
                         item {
                             EmptyStateCard(
@@ -725,6 +837,7 @@ fun AdminScreen(
                         }
                     } else {
                         items(filteredTx, key = { it.id }) { tx ->
+                            val matchingUser = allUsers.firstOrNull { it.userId == tx.userId }
                             AdminWalletTxCard(
                                 tx = tx,
                                 strings = strings,
@@ -736,7 +849,18 @@ fun AdminScreen(
                                 onApprove = {
                                     viewModel.approveWalletTx(tx, strings.walletTxApprovedMsg)
                                 },
-                                onReject = { rejectingWalletTx = tx }
+                                onReject = { rejectingWalletTx = tx },
+                                onDeductClick = if (matchingUser != null && matchingUser.walletBalance > 0L) {
+                                    {
+                                        val suggested = minOf(tx.amount, matchingUser.walletBalance)
+                                        walletTargetAction = AdminWalletAction(
+                                            user = matchingUser,
+                                            defaultType = WalletTxType.ADMIN_DEBIT,
+                                            defaultAmount = suggested.toString(),
+                                            defaultNote = strings.reasonWrongDeposit
+                                        )
+                                    }
+                                } else null
                             )
                         }
                     }
@@ -780,8 +904,8 @@ fun AdminScreen(
                                 isBusy = isBusy,
                                 isSelfAdmin = u.email.equals(ADMIN_EMAIL, ignoreCase = true),
                                 onBanToggleClick = { banTargetUser = u },
-                                onDepositClick = { walletTargetAction = u to WalletTxType.ADMIN_CREDIT },
-                                onWithdrawClick = { walletTargetAction = u to WalletTxType.ADMIN_DEBIT },
+                                onDepositClick = { walletTargetAction = AdminWalletAction(u, WalletTxType.ADMIN_CREDIT) },
+                                onWithdrawClick = { walletTargetAction = AdminWalletAction(u, WalletTxType.ADMIN_DEBIT) },
                                 onHistoryClick = { historyTargetUser = u }
                             )
                         }
@@ -897,6 +1021,11 @@ fun AdminScreen(
             strings = strings,
             onDismiss = { refundingReg = null },
             onConfirm = { type, amount, note ->
+                val msg = when (type) {
+                    WalletTxType.ADMIN_CREDIT -> strings.adminCreditSuccessMsg
+                    WalletTxType.ADMIN_DEBIT -> strings.adminDebitSuccessMsg
+                    else -> strings.adminRefundSuccessMsg
+                }
                 viewModel.adjustUserWallet(
                     targetUserId = reg.userId,
                     targetUserName = reg.userName.ifBlank { reg.ffName },
@@ -905,7 +1034,7 @@ fun AdminScreen(
                     amount = amount,
                     note = note,
                     tournamentId = reg.tournamentId,
-                    successMsg = strings.walletAdjustedMsg,
+                    successMsg = msg,
                     onDone = { refundingReg = null }
                 )
             }
@@ -942,22 +1071,43 @@ fun AdminScreen(
         )
     }
 
-    walletTargetAction?.let { (target, defaultType) ->
+    selectUserDialogMode?.let { mode ->
+        SelectUserWalletDialog(
+            users = allUsers,
+            mode = mode,
+            strings = strings,
+            onDismiss = { selectUserDialogMode = null },
+            onUserSelected = { chosen ->
+                selectUserDialogMode = null
+                walletTargetAction = AdminWalletAction(user = chosen, defaultType = mode)
+            }
+        )
+    }
+
+    walletTargetAction?.let { action ->
+        val latestUser = allUsers.firstOrNull { it.userId == action.user.userId } ?: action.user
         AdjustWalletDialog(
-            userName = target.displayName.ifBlank { target.email },
-            currentBalance = target.walletBalance,
-            defaultType = defaultType,
+            userName = latestUser.displayName.ifBlank { latestUser.email },
+            currentBalance = latestUser.walletBalance,
+            defaultType = action.defaultType,
+            defaultAmount = action.defaultAmount,
+            defaultNote = action.defaultNote,
             strings = strings,
             onDismiss = { walletTargetAction = null },
             onConfirm = { type, amount, note ->
+                val msg = when (type) {
+                    WalletTxType.ADMIN_CREDIT -> strings.adminCreditSuccessMsg
+                    WalletTxType.ADMIN_DEBIT -> strings.adminDebitSuccessMsg
+                    else -> strings.adminRefundSuccessMsg
+                }
                 viewModel.adjustUserWallet(
-                    targetUserId = target.userId,
-                    targetUserName = target.displayName,
-                    targetUserEmail = target.email,
+                    targetUserId = latestUser.userId,
+                    targetUserName = latestUser.displayName,
+                    targetUserEmail = latestUser.email,
                     type = type,
                     amount = amount,
                     note = note,
-                    successMsg = strings.walletAdjustedMsg,
+                    successMsg = msg,
                     onDone = { walletTargetAction = null }
                 )
             }
@@ -965,13 +1115,22 @@ fun AdminScreen(
     }
 
     historyTargetUser?.let { target ->
-        val userTxs = remember(allWalletTransactions, target.userId) {
-            allWalletTransactions.filter { it.userId == target.userId }
+        val latestUser = allUsers.firstOrNull { it.userId == target.userId } ?: target
+        val userTxs = remember(allWalletTransactions, latestUser.userId) {
+            allWalletTransactions.filter { it.userId == latestUser.userId }
         }
         UserWalletHistoryDialog(
-            user = target,
+            user = latestUser,
             transactions = userTxs,
             strings = strings,
+            onDepositClick = {
+                historyTargetUser = null
+                walletTargetAction = AdminWalletAction(latestUser, WalletTxType.ADMIN_CREDIT)
+            },
+            onWithdrawClick = {
+                historyTargetUser = null
+                walletTargetAction = AdminWalletAction(latestUser, WalletTxType.ADMIN_DEBIT)
+            },
             onDismiss = { historyTargetUser = null }
         )
     }
@@ -989,6 +1148,13 @@ fun AdminScreen(
         )
     }
 }
+
+private data class AdminWalletAction(
+    val user: UserProfile,
+    val defaultType: WalletTxType,
+    val defaultAmount: String = "",
+    val defaultNote: String = ""
+)
 
 @Composable
 private fun AdminKpiCard(

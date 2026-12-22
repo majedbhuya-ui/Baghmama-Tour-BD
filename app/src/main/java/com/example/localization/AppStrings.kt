@@ -235,7 +235,25 @@ data class AppStrings(
     val totalMatchesJoinedLabel: String,
     val approvedMatchesLabel: String,
     val gmailVerifiedBadge: String,
-    val invalidProfileName: String
+    val invalidProfileName: String,
+    // Admin Anti-Bug Withdraw Enhancements
+    val adminCreditSuccessMsg: String,
+    val adminDebitSuccessMsg: String,
+    val adminRefundSuccessMsg: String,
+    val zeroOutBalanceBtn: String,
+    val reverseWithdrawBtn: String,
+    val pickUserForWithdrawBtn: String,
+    val pickUserForDepositBtn: String,
+    val totalUsersBalanceLabel: String,
+    val fundedUsersCountLabel: String,
+    val reasonBugExploit: String,
+    val reasonCheatingPenalty: String,
+    val reasonWrongDeposit: String,
+    val selectUserTitle: String,
+    val noUsersWithBalance: String,
+    val filterAdminAdjust: String,
+    val withdrawFromUserTitle: String,
+    val balanceZeroHint: String
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
@@ -463,7 +481,24 @@ private val BengaliStrings = AppStrings(
     totalMatchesJoinedLabel = "মোট ম্যাচ",
     approvedMatchesLabel = "অনুমোদিত",
     gmailVerifiedBadge = "Gmail সেভড",
-    invalidProfileName = "অনুগ্রহ করে আপনার নাম লিখুন।"
+    invalidProfileName = "অনুগ্রহ করে আপনার নাম লিখুন।",
+    adminCreditSuccessMsg = "ইউজারের ওয়ালেটে টাকা সফলভাবে যোগ (ডিপোজিট) হয়েছে!",
+    adminDebitSuccessMsg = "ইউজারের ওয়ালেট থেকে টাকা সফলভাবে উইথড্র (কাটা) হয়েছে!",
+    adminRefundSuccessMsg = "ইউজারের ওয়ালেটে রিফান্ড সফলভাবে পাঠানো হয়েছে!",
+    zeroOutBalanceBtn = "পুরো ব্যালেন্স কেটে ৳0 করুন",
+    reverseWithdrawBtn = "কেটে নিন (- উইথড্র)",
+    pickUserForWithdrawBtn = "- ইউজার থেকে উইথড্র",
+    pickUserForDepositBtn = "+ ইউজারে ডিপোজিট",
+    totalUsersBalanceLabel = "সকল ইউজারের মোট ব্যালেন্স",
+    fundedUsersCountLabel = "জন ইউজারের ব্যালেন্স আছে",
+    reasonBugExploit = "বাগ/ত্রুটির টাকা কাটা",
+    reasonCheatingPenalty = "চিটিং পেনাল্টি",
+    reasonWrongDeposit = "ভুল ডিপোজিট কাটা",
+    selectUserTitle = "ইউজার নির্বাচন করুন",
+    noUsersWithBalance = "এই মুহূর্তে কোনো ইউজারের ওয়ালেটে ব্যালেন্স নেই।",
+    filterAdminAdjust = "অ্যাডমিন",
+    withdrawFromUserTitle = "ওয়ালেট থেকে উইথড্র",
+    balanceZeroHint = "ব্যালেন্স ৳0"
 )
 
 private val EnglishStrings = AppStrings(
@@ -686,5 +721,22 @@ private val EnglishStrings = AppStrings(
     totalMatchesJoinedLabel = "Joined",
     approvedMatchesLabel = "Approved",
     gmailVerifiedBadge = "Gmail Saved",
-    invalidProfileName = "Please enter your name."
+    invalidProfileName = "Please enter your name.",
+    adminCreditSuccessMsg = "Money deposited to user wallet successfully!",
+    adminDebitSuccessMsg = "Money withdrawn (deducted) from user wallet!",
+    adminRefundSuccessMsg = "Refund sent to user wallet successfully!",
+    zeroOutBalanceBtn = "Deduct full balance to ৳0",
+    reverseWithdrawBtn = "Deduct (- Withdraw)",
+    pickUserForWithdrawBtn = "- Withdraw User",
+    pickUserForDepositBtn = "+ Deposit User",
+    totalUsersBalanceLabel = "Total User Balances",
+    fundedUsersCountLabel = "users with balance",
+    reasonBugExploit = "Bug exploit deduction",
+    reasonCheatingPenalty = "Cheating penalty",
+    reasonWrongDeposit = "Wrong deposit reversal",
+    selectUserTitle = "Select User",
+    noUsersWithBalance = "No users currently have wallet balance.",
+    filterAdminAdjust = "Admin",
+    withdrawFromUserTitle = "Withdraw from Wallet",
+    balanceZeroHint = "Balance ৳0"
 )
