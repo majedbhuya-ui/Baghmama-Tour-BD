@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://majedbhuya-ui.github.io/Gopalbhar-Tour-BD/sitemap.xml
+Sitemap: https://majedbhuya-ui.github.io/Baghmama-Tour-BD/sitemap.xml
