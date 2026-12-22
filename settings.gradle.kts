@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Gopalbhar Tour BD"
+rootProject.name = "Bagh Mama Tour BD"
 
 include(":app")

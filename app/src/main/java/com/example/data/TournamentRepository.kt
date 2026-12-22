@@ -606,7 +606,7 @@ class TournamentRepository(
     suspend fun seedSampleTournaments(): Result<Unit> {
         val samples = listOf(
             Tournament(
-                title = "Gopalbhar Solo Rush #1",
+                title = "Bagh Mama Solo Rush #1",
                 category = MatchCategory.SOLO.name,
                 mapName = "Bermuda",
                 scheduleText = "Today • 8:30 PM",

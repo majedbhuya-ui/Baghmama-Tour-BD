@@ -1,5 +1,5 @@
 {
-  "name": "Gopalbhar Tour BD",
+  "name": "Bagh Mama Tour BD",
   "description": "Free Fire tournament platform for Bangladesh with live brackets, bKash registration, protected Room IDs, leaderboards, and admin management.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

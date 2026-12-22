@@ -7,7 +7,7 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 const val ADMIN_EMAIL = "majedbhuya@gmail.com"
-const val DEFAULT_APP_NAME = "Gopalbhar Tour BD"
+const val DEFAULT_APP_NAME = "Bagh Mama Tour BD"
 const val DEFAULT_BKASH_NUMBER = "01700000000"
 
 enum class AppLanguage(val code: String, val label: String) {
@@ -67,7 +67,7 @@ data class SponsorBanner(
     val enabled: Boolean = true,
     val imageUrl: String = "",
     val linkUrl: String = "",
-    val title: String = "Gopalbhar Esports Arena",
+    val title: String = "Bagh Mama Esports Arena",
     val subtitle: String = "Daily Free Fire Cash Tournaments",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
