@@ -48,6 +48,41 @@ enum class RegistrationStatus(val labelEn: String, val labelBn: String) {
     }
 }
 
+enum class PaymentMethod(val labelEn: String, val labelBn: String) {
+    BKASH("bKash", "বিকাশ"),
+    WALLET("Wallet", "ওয়ালেট");
+
+    companion object {
+        fun safeValueOf(raw: String?): PaymentMethod =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BKASH
+    }
+}
+
+enum class WalletTxType(val labelEn: String, val labelBn: String) {
+    DEPOSIT("Deposit", "ডিপোজিট"),
+    WITHDRAW("Withdraw", "উইথড্র"),
+    MATCH_ENTRY("Match Entry", "ম্যাচ এন্ট্রি"),
+    REFUND("Refund", "রিফান্ড"),
+    ADMIN_CREDIT("Admin Credit", "অ্যাডমিন অ্যাড"),
+    ADMIN_DEBIT("Admin Debit", "অ্যাডমিন ডিডাক্ট");
+
+    companion object {
+        fun safeValueOf(raw: String?): WalletTxType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEPOSIT
+    }
+}
+
+enum class WalletTxStatus(val labelEn: String, val labelBn: String) {
+    PENDING("PENDING", "যাচাই চলছে"),
+    APPROVED("APPROVED", "সম্পন্ন"),
+    REJECTED("REJECTED", "বাতিল");
+
+    companion object {
+        fun safeValueOf(raw: String?): WalletTxStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PENDING
+    }
+}
+
 val AVAILABLE_MAPS = listOf("Bermuda", "Purgatory", "Kalahari", "Alpine", "NeXTerra")
 
 @Keep
@@ -82,6 +117,10 @@ data class UserProfile(
     val photoUrl: String = "",
     val ffName: String = "",
     val ffUid: String = "",
+    val walletBalance: Long = 0L,
+    val banned: Boolean = false,
+    val banReason: String = "",
+    val lastWalletTxId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -124,6 +163,7 @@ data class Registration(
     val ffName: String = "",
     val ffUid: String = "",
     val teamName: String = "",
+    val paymentMethod: String = PaymentMethod.BKASH.name,
     val bkashNumber: String = "",
     val trxId: String = "",
     val entryFee: Long = 0L,
@@ -134,6 +174,33 @@ data class Registration(
 ) {
     val statusEnum: RegistrationStatus get() = RegistrationStatus.safeValueOf(status)
     val categoryEnum: MatchCategory get() = MatchCategory.safeValueOf(tournamentCategory)
+    val paymentMethodEnum: PaymentMethod get() = PaymentMethod.safeValueOf(paymentMethod)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WalletTransaction(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val type: String = WalletTxType.DEPOSIT.name,
+    val amount: Long = 0L,
+    val status: String = WalletTxStatus.PENDING.name,
+    val bkashNumber: String = "",
+    val trxId: String = "",
+    val note: String = "",
+    val rejectionReason: String = "",
+    val tournamentId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val typeEnum: WalletTxType get() = WalletTxType.safeValueOf(type)
+    val statusEnum: WalletTxStatus get() = WalletTxStatus.safeValueOf(status)
+    val isCredit: Boolean
+        get() = typeEnum == WalletTxType.DEPOSIT ||
+            typeEnum == WalletTxType.REFUND ||
+            typeEnum == WalletTxType.ADMIN_CREDIT
 }
 
 @Keep

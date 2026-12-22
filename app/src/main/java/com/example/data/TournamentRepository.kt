@@ -119,18 +119,28 @@ class TournamentRepository(
         )
     }
 
-    fun observeAllUsersCount(adminUid: String): Flow<Int> = flow {
+    fun observeAllUsers(adminUid: String): Flow<List<UserProfile>> = flow {
         val path = "users"
         emitAll(
             db.collection("users")
                 .snapshots()
-                .map { it.size() }
+                .map { snapshot ->
+                    snapshot.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(
+                            compareByDescending<UserProfile> { it.banned }
+                                .thenByDescending { it.walletBalance }
+                                .thenBy { it.displayName.lowercase() }
+                        )
+                }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, adminUid)
                     throw error
                 }
         )
     }
+
+    fun observeAllUsersCount(adminUid: String): Flow<Int> =
+        observeAllUsers(adminUid).map { it.size }
 
     // ---- TOURNAMENTS ----
 
@@ -229,6 +239,7 @@ class TournamentRepository(
                 "userName" to (currentUser.displayName?.takeIf { it.isNotBlank() } ?: cleanFfName).take(80),
                 "ffName" to cleanFfName,
                 "ffUid" to cleanFfUid,
+                "paymentMethod" to PaymentMethod.BKASH.name,
                 "bkashNumber" to cleanBkash,
                 "trxId" to cleanTrx,
                 "entryFee" to tournament.entryFee,
@@ -256,6 +267,239 @@ class TournamentRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun registerWithWallet(
+        tournament: Tournament,
+        ffName: String,
+        ffUid: String,
+        teamName: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val regId = "${tournament.id}_${uid ?: "anon"}"
+        val txId = "entry_${tournament.id}_${uid ?: "anon"}"
+        val path = "registrations/$regId"
+        return try {
+            val currentUser = auth.currentUser ?: error("User not signed in")
+            val cleanFfName = ffName.trim()
+            val cleanFfUid = ffUid.trim()
+            val cleanTeamName = teamName.trim()
+
+            require(tournament.id.isNotBlank()) { "Invalid tournament ID" }
+            require(tournament.entryFee > 0L) { "Free match does not require wallet deduction" }
+            require(cleanFfName.length in 2..40) { "Free Fire name must be 2–40 chars" }
+            require(cleanFfUid.matches(Regex("^[0-9]{5,20}$"))) { "Free Fire UID must be 5–20 digits" }
+
+            val userRef = db.collection("users").document(currentUser.uid)
+            val tourRef = db.collection("tournaments").document(tournament.id)
+            val regRef = db.collection("registrations").document(regId)
+            val txRef = db.collection("wallet_transactions").document(txId)
+
+            val shortTrx = "W-${tournament.id.take(10).uppercase()}"
+            val displayName = (currentUser.displayName?.takeIf { it.isNotBlank() } ?: cleanFfName).take(80)
+            val email = (currentUser.email ?: "").take(150)
+
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val tourSnap = tx.get(tourRef)
+                val regSnap = tx.get(regRef)
+                val txSnap = tx.get(txRef)
+
+                check(userSnap.exists()) { "User profile not found." }
+                check(userSnap.getBoolean("banned") != true) { "Your account is banned." }
+                check(!regSnap.exists()) { "You are already registered for this tournament." }
+                check(!txSnap.exists()) { "Wallet entry already recorded for this tournament." }
+                check(tourSnap.exists()) { "Tournament not found." }
+
+                val tourStatus = tourSnap.getString("status") ?: TournamentStatus.UPCOMING.name
+                val entryFee = tourSnap.getLong("entryFee") ?: 0L
+                val filledSlots = tourSnap.getLong("filledSlots") ?: 0L
+                val totalSlots = tourSnap.getLong("totalSlots") ?: 48L
+                val currentBalance = userSnap.getLong("walletBalance") ?: 0L
+
+                check(tourStatus != TournamentStatus.COMPLETED.name) { "Tournament has ended." }
+                check(filledSlots < totalSlots) { "Tournament slots are full." }
+                check(entryFee > 0L) { "Invalid tournament entry fee." }
+                check(currentBalance >= entryFee) { "Insufficient wallet balance." }
+
+                val regPayload = mutableMapOf<String, Any>(
+                    "tournamentId" to tournament.id,
+                    "tournamentTitle" to (tourSnap.getString("title") ?: tournament.title).take(80),
+                    "tournamentCategory" to (tourSnap.getString("category") ?: tournament.category),
+                    "tournamentMap" to (tourSnap.getString("mapName") ?: tournament.mapName).take(40),
+                    "tournamentSchedule" to (tourSnap.getString("scheduleText") ?: tournament.scheduleText).take(80),
+                    "userId" to currentUser.uid,
+                    "userEmail" to email,
+                    "userName" to displayName,
+                    "ffName" to cleanFfName,
+                    "ffUid" to cleanFfUid,
+                    "paymentMethod" to PaymentMethod.WALLET.name,
+                    "bkashNumber" to "WALLET",
+                    "trxId" to shortTrx.take(30),
+                    "entryFee" to entryFee,
+                    "status" to RegistrationStatus.APPROVED.name,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanTeamName.isNotEmpty()) {
+                    regPayload["teamName"] = cleanTeamName.take(40)
+                }
+
+                val walletTxPayload = mapOf(
+                    "userId" to currentUser.uid,
+                    "userEmail" to email,
+                    "userName" to displayName,
+                    "type" to WalletTxType.MATCH_ENTRY.name,
+                    "amount" to entryFee,
+                    "status" to WalletTxStatus.APPROVED.name,
+                    "note" to (tourSnap.getString("title") ?: tournament.title).take(200),
+                    "tournamentId" to tournament.id,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+
+                tx.set(txRef, walletTxPayload)
+                tx.set(regRef, regPayload)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletBalance" to currentBalance - entryFee,
+                        "lastWalletTxId" to txId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    tourRef,
+                    mapOf(
+                        "filledSlots" to filledSlots + 1L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+
+            // Save FF name/UID on user profile as a separate allowed profile update
+            runCatching {
+                userRef.update(
+                    mapOf(
+                        "ffName" to cleanFfName,
+                        "ffUid" to cleanFfUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- WALLET TRANSACTIONS (USER & ADMIN) ----
+
+    fun observeMyWalletTransactions(uid: String): Flow<List<WalletTransaction>> = flow {
+        val path = "wallet_transactions"
+        emitAll(
+            db.collection("wallet_transactions")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(WalletTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    handleStreamError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllWalletTransactions(adminUid: String): Flow<List<WalletTransaction>> = flow {
+        val path = "wallet_transactions"
+        emitAll(
+            db.collection("wallet_transactions")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(WalletTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    handleStreamError(error, OperationType.LIST, path, adminUid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun requestDeposit(
+        amount: Long,
+        bkashNumber: String,
+        trxId: String
+    ): Result<Unit> {
+        val docRef = db.collection("wallet_transactions").document()
+        return try {
+            val currentUser = auth.currentUser ?: error("User not signed in")
+            val cleanBkash = bkashNumber.trim()
+            val cleanTrx = trxId.trim().uppercase()
+            require(amount in 10L..100_000L) { "Deposit amount must be ৳10 – ৳100,000" }
+            require(cleanBkash.matches(Regex("^[0-9+]{11,15}$"))) { "bKash number must be 11–15 digits" }
+            require(cleanTrx.length in 4..30) { "TrxID must be 4–30 chars" }
+
+            val payload = mapOf(
+                "userId" to currentUser.uid,
+                "userEmail" to (currentUser.email ?: "").take(150),
+                "userName" to (currentUser.displayName?.takeIf { it.isNotBlank() } ?: "Player").take(80),
+                "type" to WalletTxType.DEPOSIT.name,
+                "amount" to amount,
+                "status" to WalletTxStatus.PENDING.name,
+                "bkashNumber" to cleanBkash,
+                "trxId" to cleanTrx,
+                "note" to "bKash Deposit Request",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun requestWithdraw(
+        amount: Long,
+        bkashNumber: String
+    ): Result<Unit> {
+        val docRef = db.collection("wallet_transactions").document()
+        return try {
+            val currentUser = auth.currentUser ?: error("User not signed in")
+            val cleanBkash = bkashNumber.trim()
+            require(amount in 10L..100_000L) { "Withdraw amount must be ৳10 – ৳100,000" }
+            require(cleanBkash.matches(Regex("^[0-9+]{11,15}$"))) { "bKash number must be 11–15 digits" }
+
+            val payload = mapOf(
+                "userId" to currentUser.uid,
+                "userEmail" to (currentUser.email ?: "").take(150),
+                "userName" to (currentUser.displayName?.takeIf { it.isNotBlank() } ?: "Player").take(80),
+                "type" to WalletTxType.WITHDRAW.name,
+                "amount" to amount,
+                "status" to WalletTxStatus.PENDING.name,
+                "bkashNumber" to cleanBkash,
+                "note" to "bKash Withdraw Request",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
             Result.failure(e)
         }
     }
@@ -599,6 +843,163 @@ class TournamentRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminApproveWalletTx(txItem: WalletTransaction): Result<Unit> {
+        val path = "wallet_transactions/${txItem.id}"
+        return try {
+            requireUserId()
+            val txRef = db.collection("wallet_transactions").document(txItem.id)
+            val userRef = db.collection("users").document(txItem.userId)
+            db.runTransaction { tx ->
+                val txSnap = tx.get(txRef)
+                val userSnap = tx.get(userRef)
+                check(txSnap.exists()) { "Transaction not found." }
+                val oldStatus = txSnap.getString("status") ?: WalletTxStatus.PENDING.name
+                check(oldStatus == WalletTxStatus.PENDING.name) { "Transaction already processed." }
+                val type = WalletTxType.safeValueOf(txSnap.getString("type"))
+                val amount = txSnap.getLong("amount") ?: 0L
+                val currentBalance = userSnap.getLong("walletBalance") ?: 0L
+                check(amount > 0L) { "Invalid transaction amount." }
+
+                val newBalance = when (type) {
+                    WalletTxType.DEPOSIT -> currentBalance + amount
+                    WalletTxType.WITHDRAW -> {
+                        check(currentBalance >= amount) { "User has insufficient wallet balance (৳$currentBalance)." }
+                        currentBalance - amount
+                    }
+                    else -> error("Unsupported transaction type for approval.")
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletBalance" to newBalance,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    txRef,
+                    mapOf(
+                        "status" to WalletTxStatus.APPROVED.name,
+                        "rejectionReason" to "",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminRejectWalletTx(txItem: WalletTransaction, reason: String): Result<Unit> {
+        val path = "wallet_transactions/${txItem.id}"
+        return try {
+            requireUserId()
+            db.collection("wallet_transactions").document(txItem.id).update(
+                mapOf(
+                    "status" to WalletTxStatus.REJECTED.name,
+                    "rejectionReason" to reason.trim().take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetUserBan(
+        targetUser: UserProfile,
+        banned: Boolean,
+        reason: String
+    ): Result<Unit> {
+        val path = "users/${targetUser.userId}"
+        return try {
+            requireUserId()
+            db.collection("users").document(targetUser.userId).update(
+                mapOf(
+                    "banned" to banned,
+                    "banReason" to (if (banned) reason.trim().take(200) else ""),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminAdjustUserWallet(
+        targetUserId: String,
+        targetUserName: String,
+        targetUserEmail: String,
+        type: WalletTxType,
+        amount: Long,
+        note: String,
+        tournamentId: String? = null
+    ): Result<Unit> {
+        val path = "users/$targetUserId"
+        return try {
+            requireUserId()
+            require(amount in 1L..1_000_000L) { "Amount must be ৳1 – ৳1,000,000" }
+            require(type == WalletTxType.REFUND || type == WalletTxType.ADMIN_CREDIT || type == WalletTxType.ADMIN_DEBIT) {
+                "Unsupported adjustment type."
+            }
+            val userRef = db.collection("users").document(targetUserId)
+            val txRef = db.collection("wallet_transactions").document()
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "User account not found." }
+                val currentBalance = userSnap.getLong("walletBalance") ?: 0L
+                val newBalance = if (type == WalletTxType.ADMIN_DEBIT) {
+                    check(currentBalance >= amount) { "Cannot deduct more than current balance (৳$currentBalance)." }
+                    currentBalance - amount
+                } else {
+                    currentBalance + amount
+                }
+
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to targetUserId,
+                    "userEmail" to targetUserEmail.take(150),
+                    "userName" to targetUserName.ifBlank { "Player" }.take(80),
+                    "type" to type.name,
+                    "amount" to amount,
+                    "status" to WalletTxStatus.APPROVED.name,
+                    "note" to note.trim().ifBlank { type.labelEn }.take(200),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!tournamentId.isNullOrBlank()) {
+                    payload["tournamentId"] = tournamentId
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletBalance" to newBalance,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(txRef, payload)
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

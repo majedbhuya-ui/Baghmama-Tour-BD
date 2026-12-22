@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -22,9 +23,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -38,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppBranding
 import com.example.data.AppLanguage
 import com.example.data.MatchCategory
+import com.example.data.PaymentMethod
 import com.example.data.Tournament
 import com.example.data.UserProfile
 import com.example.localization.AppStrings
@@ -57,6 +63,8 @@ import com.example.ui.theme.CardBorderSubtle
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.CharcoalSurfaceHigh
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldDark
+import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.FireOrange
 import com.example.ui.theme.FireOrangeLight
 import com.example.ui.theme.RajdhaniFamily
@@ -73,12 +81,23 @@ fun RegistrationBottomSheet(
     strings: AppStrings,
     isBusy: Boolean,
     onCopyToast: () -> Unit,
+    onGoToDeposit: () -> Unit,
     onDismiss: () -> Unit,
-    onSubmit: (ffName: String, ffUid: String, teamName: String, bkashNumber: String, trxId: String) -> Unit
+    onSubmitBkash: (ffName: String, ffUid: String, teamName: String, bkashNumber: String, trxId: String) -> Unit,
+    onSubmitWallet: (ffName: String, ffUid: String, teamName: String) -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val walletBalance = userProfile?.walletBalance ?: 0L
+    val canPayWithWallet = tournament.entryFee > 0L
+    val hasEnoughBalance = walletBalance >= tournament.entryFee
+
+    var paymentMethod by remember {
+        mutableStateOf(
+            if (canPayWithWallet && hasEnoughBalance) PaymentMethod.WALLET else PaymentMethod.BKASH
+        )
+    }
     var ffName by remember { mutableStateOf(userProfile?.ffName ?: "") }
     var ffUid by remember { mutableStateOf(userProfile?.ffUid ?: "") }
     var teamName by remember { mutableStateOf("") }
@@ -144,56 +163,178 @@ fun RegistrationBottomSheet(
                 }
             }
 
-            // Live bKash Payment Box
-            Surface(
-                color = BkashPinkDark,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, BkashPink.copy(alpha = 0.7f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+            // Payment Method Switcher (Wallet vs bKash)
+            if (canPayWithWallet) {
+                Text(
+                    text = strings.payMethodLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val walletSelected = paymentMethod == PaymentMethod.WALLET
+                    val bkashSelected = paymentMethod == PaymentMethod.BKASH
+                    FilterChip(
+                        selected = walletSelected,
+                        onClick = { paymentMethod = PaymentMethod.WALLET; validationError = null },
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("${strings.payWithWallet} (${strings.bdtSymbol}$walletBalance)", maxLines = 1, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = CharcoalSurfaceHigh,
+                            labelColor = TextSecondary,
+                            iconColor = VictoryGold,
+                            selectedContainerColor = EmeraldLive,
+                            selectedLabelColor = Color(0xFF071A10),
+                            selectedLeadingIconColor = Color(0xFF071A10)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("pay_method_wallet")
+                    )
+                    FilterChip(
+                        selected = bkashSelected,
+                        onClick = { paymentMethod = PaymentMethod.BKASH; validationError = null },
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.payWithBkash, maxLines = 1, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = CharcoalSurfaceHigh,
+                            labelColor = TextSecondary,
+                            iconColor = BkashPink,
+                            selectedContainerColor = BkashPink,
+                            selectedLabelColor = TextPrimary,
+                            selectedLeadingIconColor = TextPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("pay_method_bkash")
+                    )
+                }
+            }
+
+            if (paymentMethod == PaymentMethod.WALLET && canPayWithWallet) {
+                Surface(
+                    color = if (hasEnoughBalance) EmeraldDark else CharcoalSurfaceHigh,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasEnoughBalance) EmeraldLive.copy(alpha = 0.7f) else CrimsonError.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(strings.walletBalanceLabel, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = strings.bkashSendMoneyTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ColorTextPink()
-                            )
-                            Text(
-                                text = branding.bkashNumber,
+                                text = "${strings.bdtSymbol}$walletBalance",
                                 fontFamily = RajdhaniFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 24.sp,
-                                color = TextPrimary
+                                color = if (hasEnoughBalance) EmeraldLive else CrimsonError
                             )
                         }
-                        TextButton(
-                            onClick = {
-                                copyTextToClipboard(context, "bKash", branding.bkashNumber)
-                                onCopyToast()
-                            },
-                            modifier = Modifier.testTag("copy_bkash_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ContentCopy,
-                                contentDescription = strings.copyNumber,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.copyNumber, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (hasEnoughBalance) strings.walletInstantJoinNote else strings.insufficientBalance,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasEnoughBalance) TextSecondary else CrimsonError
+                        )
+                        if (!hasEnoughBalance) {
+                            OutlinedButton(
+                                onClick = onGoToDeposit,
+                                border = BorderStroke(1.dp, FireOrange),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("reg_go_to_deposit_button")
+                            ) {
+                                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = FireOrangeLight, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.goToWalletDeposit, color = FireOrangeLight, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = instruction,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                }
+            } else {
+                // Live bKash Payment Box
+                Surface(
+                    color = BkashPinkDark,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BkashPink.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.bkashSendMoneyTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFFF86BA)
+                                )
+                                Text(
+                                    text = branding.bkashNumber,
+                                    fontFamily = RajdhaniFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    color = TextPrimary
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    copyTextToClipboard(context, "bKash", branding.bkashNumber)
+                                    onCopyToast()
+                                },
+                                modifier = Modifier.testTag("copy_bkash_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = strings.copyNumber,
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.copyNumber, color = TextPrimary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = instruction,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
 
@@ -221,28 +362,31 @@ fun RegistrationBottomSheet(
                     tag = "reg_team_name_input"
                 )
             }
-            EsportsTextField(
-                value = bkashNumber,
-                onValueChange = { bkashNumber = it.filter { ch -> ch.isDigit() || ch == '+' }; validationError = null },
-                label = strings.bkashNumberLabel,
-                placeholder = strings.bkashNumberHint,
-                keyboardType = KeyboardType.Phone,
-                leadingIcon = {
-                    Icon(Icons.Filled.PhoneAndroid, contentDescription = null, tint = BkashPink)
-                },
-                tag = "reg_bkash_input"
-            )
-            EsportsTextField(
-                value = trxId,
-                onValueChange = { trxId = it.uppercase(); validationError = null },
-                label = strings.trxIdLabel,
-                placeholder = strings.trxIdHint,
-                capitalization = KeyboardCapitalization.Characters,
-                leadingIcon = {
-                    Icon(Icons.Filled.ReceiptLong, contentDescription = null, tint = FireOrangeLight)
-                },
-                tag = "reg_trxid_input"
-            )
+
+            if (paymentMethod == PaymentMethod.BKASH || !canPayWithWallet) {
+                EsportsTextField(
+                    value = bkashNumber,
+                    onValueChange = { bkashNumber = it.filter { ch -> ch.isDigit() || ch == '+' }; validationError = null },
+                    label = strings.bkashNumberLabel,
+                    placeholder = strings.bkashNumberHint,
+                    keyboardType = KeyboardType.Phone,
+                    leadingIcon = {
+                        Icon(Icons.Filled.PhoneAndroid, contentDescription = null, tint = BkashPink)
+                    },
+                    tag = "reg_bkash_input"
+                )
+                EsportsTextField(
+                    value = trxId,
+                    onValueChange = { trxId = it.uppercase(); validationError = null },
+                    label = strings.trxIdLabel,
+                    placeholder = strings.trxIdHint,
+                    capitalization = KeyboardCapitalization.Characters,
+                    leadingIcon = {
+                        Icon(Icons.Filled.ReceiptLong, contentDescription = null, tint = FireOrangeLight)
+                    },
+                    tag = "reg_trxid_input"
+                )
+            }
 
             if (validationError != null) {
                 Text(
@@ -267,26 +411,42 @@ fun RegistrationBottomSheet(
                 }
             }
 
+            val isWalletSubmit = paymentMethod == PaymentMethod.WALLET && canPayWithWallet
             Button(
                 onClick = {
                     val cleanName = ffName.trim()
                     val cleanUid = ffUid.trim()
-                    val cleanBkash = bkashNumber.trim()
-                    val cleanTrx = trxId.trim()
-                    when {
-                        cleanName.length !in 2..40 -> validationError = strings.invalidFfName
-                        !cleanUid.matches(Regex("^[0-9]{5,20}$")) -> validationError = strings.invalidFfUid
-                        !cleanBkash.matches(Regex("^[0-9+]{11,15}$")) -> validationError = strings.invalidBkashNumber
-                        cleanTrx.length !in 4..30 -> validationError = strings.invalidTrxId
-                        else -> {
-                            validationError = null
-                            onSubmit(cleanName, cleanUid, teamName.trim(), cleanBkash, cleanTrx)
+                    if (isWalletSubmit) {
+                        when {
+                            !hasEnoughBalance -> validationError = strings.insufficientBalance
+                            cleanName.length !in 2..40 -> validationError = strings.invalidFfName
+                            !cleanUid.matches(Regex("^[0-9]{5,20}$")) -> validationError = strings.invalidFfUid
+                            else -> {
+                                validationError = null
+                                onSubmitWallet(cleanName, cleanUid, teamName.trim())
+                            }
+                        }
+                    } else {
+                        val cleanBkash = bkashNumber.trim()
+                        val cleanTrx = trxId.trim()
+                        when {
+                            cleanName.length !in 2..40 -> validationError = strings.invalidFfName
+                            !cleanUid.matches(Regex("^[0-9]{5,20}$")) -> validationError = strings.invalidFfUid
+                            !cleanBkash.matches(Regex("^[0-9+]{11,15}$")) -> validationError = strings.invalidBkashNumber
+                            cleanTrx.length !in 4..30 -> validationError = strings.invalidTrxId
+                            else -> {
+                                validationError = null
+                                onSubmitBkash(cleanName, cleanUid, teamName.trim(), cleanBkash, cleanTrx)
+                            }
                         }
                     }
                 },
-                enabled = !isBusy,
+                enabled = !isBusy && (!isWalletSubmit || hasEnoughBalance),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = FireOrange),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isWalletSubmit) EmeraldLive else FireOrange,
+                    contentColor = if (isWalletSubmit) Color(0xFF071A10) else TextPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -294,17 +454,20 @@ fun RegistrationBottomSheet(
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(
-                        color = TextPrimary,
+                        color = if (isWalletSubmit) Color(0xFF071A10) else TextPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.submitting, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text(strings.submitting, fontWeight = FontWeight.Bold)
                 } else {
                     Text(
-                        text = strings.submitRegistration,
+                        text = if (isWalletSubmit) {
+                            "${strings.payWithWallet} (${strings.bdtSymbol}${tournament.entryFee})"
+                        } else {
+                            strings.submitRegistration
+                        },
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -312,9 +475,6 @@ fun RegistrationBottomSheet(
         }
     }
 }
-
-@Composable
-private fun ColorTextPink() = androidx.compose.ui.graphics.Color(0xFFFF86BA)
 
 @Composable
 fun EsportsTextField(

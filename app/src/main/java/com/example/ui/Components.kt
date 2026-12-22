@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Group
@@ -215,7 +216,9 @@ fun TopBrandBar(
     branding: AppBranding,
     language: AppLanguage,
     isAdmin: Boolean,
+    walletBalance: Long,
     strings: AppStrings,
+    onWalletClick: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -227,15 +230,15 @@ fun TopBrandBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LiveLogoImage(
                 logoUrl = branding.logoUrl,
                 contentDescription = branding.appName,
-                size = 42.dp
+                size = 38.dp
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = branding.appName,
@@ -251,11 +254,11 @@ fun TopBrandBar(
                             imageVector = Icons.Filled.Shield,
                             contentDescription = "Admin",
                             tint = VictoryGold,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "ADMIN • FREE FIRE BD",
+                            text = "ADMIN • BD",
                             style = MaterialTheme.typography.labelSmall,
                             color = VictoryGold,
                             maxLines = 1
@@ -263,13 +266,13 @@ fun TopBrandBar(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(EmeraldLive)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "FREE FIRE ESPORTS BD",
+                            text = "FF ESPORTS BD",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
                             maxLines = 1
@@ -277,6 +280,39 @@ fun TopBrandBar(
                     }
                 }
             }
+            // Wallet Balance Pill
+            Surface(
+                color = CharcoalSurfaceHigh,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onWalletClick() }
+                    .testTag("top_wallet_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountBalanceWallet,
+                        contentDescription = strings.navWallet,
+                        tint = VictoryGold,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "${strings.bdtSymbol}$walletBalance",
+                        fontFamily = RajdhaniFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = VictoryGold,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             LanguageTogglePill(
                 language = language,
                 onLanguageChange = onLanguageChange

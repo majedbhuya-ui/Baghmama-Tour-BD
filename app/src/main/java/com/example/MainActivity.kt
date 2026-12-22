@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Leaderboard
@@ -69,12 +71,14 @@ import com.example.data.UiState
 import com.example.localization.stringsFor
 import com.example.ui.AdminScreen
 import com.example.ui.AuthScreen
+import com.example.ui.BannedScreen
 import com.example.ui.HomeScreen
 import com.example.ui.LeaderboardScreen
 import com.example.ui.MainViewModel
 import com.example.ui.MyMatchesScreen
 import com.example.ui.RegistrationBottomSheet
 import com.example.ui.TopBrandBar
+import com.example.ui.WalletScreen
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.FireOrange
 import com.example.ui.theme.FireOrangeDark
@@ -96,6 +100,7 @@ private enum class AppTab(
 ) {
     HOME("home", Icons.Filled.Home, Icons.Outlined.Home),
     MY_MATCHES("my_matches", Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
+    WALLET("wallet", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     LEADERBOARD("leaderboard", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard),
     ADMIN("admin", Icons.Filled.AdminPanelSettings, Icons.Outlined.AdminPanelSettings)
 }
@@ -182,8 +187,11 @@ private fun AuthenticatedAppShell(
     val approvedRooms by vm.approvedRooms.collectAsStateWithLifecycle()
     val resultsState by vm.resultsState.collectAsStateWithLifecycle()
     val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
+    val myWalletTransactionsState by vm.myWalletTransactionsState.collectAsStateWithLifecycle()
     val adminRegistrations by vm.adminRegistrations.collectAsStateWithLifecycle()
+    val adminAllUsers by vm.adminAllUsers.collectAsStateWithLifecycle()
     val adminUsersCount by vm.adminUsersCount.collectAsStateWithLifecycle()
+    val adminWalletTransactions by vm.adminWalletTransactions.collectAsStateWithLifecycle()
     val adminRooms by vm.adminRooms.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
 
@@ -196,9 +204,20 @@ private fun AuthenticatedAppShell(
         }
     }
 
+    // Hard ban gate: banned non-admin players cannot access matches, rooms, or wallet actions
+    val currentProfile = userProfile
+    if (currentProfile != null && currentProfile.banned && !isAdmin) {
+        BannedScreen(
+            userProfile = currentProfile,
+            strings = strings,
+            onSignOutClick = { com.example.auth.signOutUser(credentialManager, scope) }
+        )
+        return
+    }
+
     val tabs = remember(isAdmin) {
-        if (isAdmin) listOf(AppTab.HOME, AppTab.MY_MATCHES, AppTab.LEADERBOARD, AppTab.ADMIN)
-        else listOf(AppTab.HOME, AppTab.MY_MATCHES, AppTab.LEADERBOARD)
+        if (isAdmin) listOf(AppTab.HOME, AppTab.MY_MATCHES, AppTab.WALLET, AppTab.LEADERBOARD, AppTab.ADMIN)
+        else listOf(AppTab.HOME, AppTab.MY_MATCHES, AppTab.WALLET, AppTab.LEADERBOARD)
     }
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
@@ -229,7 +248,9 @@ private fun AuthenticatedAppShell(
                     branding = branding,
                     language = language,
                     isAdmin = isAdmin,
+                    walletBalance = userProfile?.walletBalance ?: 0L,
                     strings = strings,
+                    onWalletClick = { currentTab = AppTab.WALLET },
                     onLanguageChange = { vm.setLanguage(it) },
                     onSignOutClick = {
                         com.example.auth.signOutUser(credentialManager, scope)
@@ -335,6 +356,20 @@ private fun AuthenticatedAppShell(
                                 strings = strings,
                                 onCopyToast = { vm.showToast(strings.copied) }
                             )
+                            AppTab.WALLET -> WalletScreen(
+                                branding = branding,
+                                userProfile = userProfile,
+                                transactionsState = myWalletTransactionsState,
+                                isBusy = isBusy,
+                                strings = strings,
+                                onCopyToast = { vm.showToast(strings.copied) },
+                                onDepositSubmit = { amount, bkashNumber, trxId, onDone ->
+                                    vm.requestDeposit(amount, bkashNumber, trxId, strings.depositSuccessMsg, onDone)
+                                },
+                                onWithdrawSubmit = { amount, bkashNumber, onDone ->
+                                    vm.requestWithdraw(amount, bkashNumber, strings.withdrawSuccessMsg, onDone)
+                                }
+                            )
                             AppTab.LEADERBOARD -> LeaderboardScreen(
                                 leaderboard = leaderboard,
                                 resultsState = resultsState,
@@ -346,7 +381,9 @@ private fun AuthenticatedAppShell(
                                     sponsor = sponsor,
                                     tournaments = allTournaments,
                                     allRegistrations = adminRegistrations,
+                                    allUsers = adminAllUsers,
                                     totalUsersCount = adminUsersCount,
+                                    allWalletTransactions = adminWalletTransactions,
                                     allRooms = adminRooms,
                                     results = allResults,
                                     isBusy = isBusy,
@@ -369,8 +406,12 @@ private fun AuthenticatedAppShell(
             strings = strings,
             isBusy = isBusy,
             onCopyToast = { vm.showToast(strings.copied) },
+            onGoToDeposit = {
+                selectedTournamentToJoin = null
+                currentTab = AppTab.WALLET
+            },
             onDismiss = { selectedTournamentToJoin = null },
-            onSubmit = { ffName, ffUid, teamName, bkashNumber, trxId ->
+            onSubmitBkash = { ffName, ffUid, teamName, bkashNumber, trxId ->
                 vm.submitRegistration(
                     tournament = tournament,
                     ffName = ffName,
@@ -384,6 +425,19 @@ private fun AuthenticatedAppShell(
                         currentTab = AppTab.MY_MATCHES
                     }
                 )
+            },
+            onSubmitWallet = { ffName, ffUid, teamName ->
+                vm.registerWithWallet(
+                    tournament = tournament,
+                    ffName = ffName,
+                    ffUid = ffUid,
+                    teamName = teamName,
+                    successMsg = strings.walletJoinSuccessMsg,
+                    onSuccess = {
+                        selectedTournamentToJoin = null
+                        currentTab = AppTab.MY_MATCHES
+                    }
+                )
             }
         )
     }
@@ -392,6 +446,7 @@ private fun AuthenticatedAppShell(
 private fun tabLabelFor(tab: AppTab, strings: com.example.localization.AppStrings): String = when (tab) {
     AppTab.HOME -> strings.navHome
     AppTab.MY_MATCHES -> strings.navMyMatches
+    AppTab.WALLET -> strings.navWallet
     AppTab.LEADERBOARD -> strings.navLeaderboard
     AppTab.ADMIN -> strings.navAdmin
 }

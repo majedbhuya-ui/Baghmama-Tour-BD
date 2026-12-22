@@ -65,14 +65,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ADMIN_EMAIL
 import com.example.data.AppBranding
 import com.example.data.ImageUtils
 import com.example.data.MatchResult
 import com.example.data.MatchRoom
+import com.example.data.PaymentMethod
 import com.example.data.Registration
 import com.example.data.RegistrationStatus
 import com.example.data.SponsorBanner
 import com.example.data.Tournament
+import com.example.data.UserProfile
+import com.example.data.WalletTransaction
+import com.example.data.WalletTxStatus
+import com.example.data.WalletTxType
 import com.example.localization.AppStrings
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPending
@@ -100,7 +106,9 @@ fun AdminScreen(
     sponsor: SponsorBanner,
     tournaments: List<Tournament>,
     allRegistrations: List<Registration>,
+    allUsers: List<UserProfile>,
     totalUsersCount: Int,
+    allWalletTransactions: List<WalletTransaction>,
     allRooms: Map<String, MatchRoom>,
     results: List<MatchResult>,
     isBusy: Boolean,
@@ -116,6 +124,8 @@ fun AdminScreen(
         strings.adminTabOverview,
         strings.adminTabMatches,
         strings.adminTabPayments,
+        strings.adminTabWallet,
+        strings.adminTabUsers,
         strings.adminTabResults
     )
 
@@ -123,9 +133,15 @@ fun AdminScreen(
     var editingTournament by remember { mutableStateOf<Tournament?>(null) }
     var roomEditingTournament by remember { mutableStateOf<Tournament?>(null) }
     var rejectingReg by remember { mutableStateOf<Registration?>(null) }
+    var refundingReg by remember { mutableStateOf<Registration?>(null) }
+    var rejectingWalletTx by remember { mutableStateOf<WalletTransaction?>(null) }
+    var banTargetUser by remember { mutableStateOf<UserProfile?>(null) }
+    var walletTargetUser by remember { mutableStateOf<UserProfile?>(null) }
     var showPublishResultDialog by remember { mutableStateOf(false) }
 
     var paymentFilter by remember { mutableStateOf<RegistrationStatus?>(RegistrationStatus.PENDING) }
+    var walletStatusFilter by remember { mutableStateOf<WalletTxStatus?>(WalletTxStatus.PENDING) }
+    var userSearchQuery by remember { mutableStateOf("") }
 
     // Overview form state synced from Firestore
     var appName by remember { mutableStateOf(branding.appName) }
@@ -194,6 +210,9 @@ fun AdminScreen(
     val pendingCount = remember(allRegistrations) {
         allRegistrations.count { it.statusEnum == RegistrationStatus.PENDING }
     }
+    val pendingWalletCount = remember(allWalletTransactions) {
+        allWalletTransactions.count { it.statusEnum == WalletTxStatus.PENDING }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -221,7 +240,11 @@ fun AdminScreen(
             }
         ) {
             subTabs.forEachIndexed { index, title ->
-                val badge = if (index == 2 && pendingCount > 0) " ($pendingCount)" else ""
+                val badge = when {
+                    index == 2 && pendingCount > 0 -> " ($pendingCount)"
+                    index == 3 && pendingWalletCount > 0 -> " ($pendingWalletCount)"
+                    else -> ""
+                }
                 Tab(
                     selected = subTab == index,
                     onClick = { subTab = index },
@@ -273,6 +296,20 @@ fun AdminScreen(
                                     label = strings.kpiPendingPayments,
                                     value = pendingCount.toString(),
                                     color = if (pendingCount > 0) AmberPending else TextSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AdminKpiCard(
+                                    label = strings.kpiPendingWallet,
+                                    value = pendingWalletCount.toString(),
+                                    color = if (pendingWalletCount > 0) AmberPending else TextSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AdminKpiCard(
+                                    label = strings.bannedBadge,
+                                    value = allUsers.count { it.banned }.toString(),
+                                    color = CrimsonError,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -621,13 +658,111 @@ fun AdminScreen(
                                 onApprove = {
                                     viewModel.approveRegistration(reg, strings.approvedSuccessfully)
                                 },
-                                onReject = { rejectingReg = reg }
+                                onReject = { rejectingReg = reg },
+                                onRefund = { refundingReg = reg }
                             )
                         }
                     }
                 }
 
                 3 -> {
+                    // Wallet Deposit/Withdraw Requests Tab
+                    item(key = "wallet_filters") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                WalletTxStatus.PENDING to strings.pending,
+                                WalletTxStatus.APPROVED to strings.approved,
+                                WalletTxStatus.REJECTED to strings.rejected
+                            ).forEach { (st, label) ->
+                                FilterChip(
+                                    selected = walletStatusFilter == st,
+                                    onClick = { walletStatusFilter = st },
+                                    label = { Text(label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = CharcoalSurfaceHigh,
+                                        labelColor = TextSecondary,
+                                        selectedContainerColor = FireOrange,
+                                        selectedLabelColor = TextPrimary
+                                    ),
+                                    modifier = Modifier.height(48.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val filteredTx = allWalletTransactions.filter { walletStatusFilter == null || it.statusEnum == walletStatusFilter }
+                    if (filteredTx.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Filled.People,
+                                title = strings.noWalletRequests,
+                                body = ""
+                            )
+                        }
+                    } else {
+                        items(filteredTx, key = { it.id }) { tx ->
+                            AdminWalletTxCard(
+                                tx = tx,
+                                strings = strings,
+                                isBusy = isBusy,
+                                onCopy = { text ->
+                                    copyTextToClipboard(context, "Wallet", text)
+                                    viewModel.showToast(strings.copied)
+                                },
+                                onApprove = {
+                                    viewModel.approveWalletTx(tx, strings.walletTxApprovedMsg)
+                                },
+                                onReject = { rejectingWalletTx = tx }
+                            )
+                        }
+                    }
+                }
+
+                4 -> {
+                    // All Users Management Tab (Ban/Unban + Wallet Control/Refund)
+                    item(key = "user_search") {
+                        AdminUserSearchField(
+                            query = userSearchQuery,
+                            onQueryChange = { userSearchQuery = it },
+                            placeholder = strings.searchUsersHint
+                        )
+                    }
+
+                    val cleanQuery = userSearchQuery.trim().lowercase()
+                    val filteredUsers = if (cleanQuery.isEmpty()) {
+                        allUsers
+                    } else {
+                        allUsers.filter {
+                            it.displayName.lowercase().contains(cleanQuery) ||
+                                it.email.lowercase().contains(cleanQuery) ||
+                                it.ffName.lowercase().contains(cleanQuery) ||
+                                it.ffUid.contains(cleanQuery)
+                        }
+                    }
+
+                    if (filteredUsers.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Filled.People,
+                                title = strings.noUsersFound,
+                                body = ""
+                            )
+                        }
+                    } else {
+                        items(filteredUsers, key = { it.userId.ifBlank { it.id } }) { u ->
+                            AdminUserCard(
+                                user = u,
+                                strings = strings,
+                                isBusy = isBusy,
+                                isSelfAdmin = u.email.equals(ADMIN_EMAIL, ignoreCase = true),
+                                onBanToggleClick = { banTargetUser = u },
+                                onAdjustWalletClick = { walletTargetUser = u }
+                            )
+                        }
+                    }
+                }
+
+                5 -> {
                     // Results Tab
                     item(key = "publish_btn") {
                         Button(
@@ -725,6 +860,84 @@ fun AdminScreen(
         )
     }
 
+    refundingReg?.let { reg ->
+        val matchingUser = allUsers.firstOrNull { it.userId == reg.userId }
+        AdjustWalletDialog(
+            userName = reg.userName.ifBlank { reg.ffName },
+            currentBalance = matchingUser?.walletBalance,
+            defaultType = WalletTxType.REFUND,
+            defaultAmount = reg.entryFee.takeIf { it > 0L }?.toString() ?: "",
+            defaultNote = "Refund: ${reg.tournamentTitle}",
+            strings = strings,
+            onDismiss = { refundingReg = null },
+            onConfirm = { type, amount, note ->
+                viewModel.adjustUserWallet(
+                    targetUserId = reg.userId,
+                    targetUserName = reg.userName.ifBlank { reg.ffName },
+                    targetUserEmail = reg.userEmail,
+                    type = type,
+                    amount = amount,
+                    note = note,
+                    tournamentId = reg.tournamentId,
+                    successMsg = strings.walletAdjustedMsg,
+                    onDone = { refundingReg = null }
+                )
+            }
+        )
+    }
+
+    rejectingWalletTx?.let { tx ->
+        RejectWalletTxDialog(
+            txItem = tx,
+            strings = strings,
+            onDismiss = { rejectingWalletTx = null },
+            onConfirm = { reason ->
+                viewModel.rejectWalletTx(tx, reason, strings.walletTxRejectedMsg) {
+                    rejectingWalletTx = null
+                }
+            }
+        )
+    }
+
+    banTargetUser?.let { target ->
+        BanUserDialog(
+            user = target,
+            strings = strings,
+            onDismiss = { banTargetUser = null },
+            onConfirm = { ban, reason ->
+                viewModel.setUserBan(
+                    targetUser = target,
+                    banned = ban,
+                    reason = reason,
+                    successMsg = if (ban) strings.userBannedMsg else strings.userUnbannedMsg,
+                    onDone = { banTargetUser = null }
+                )
+            }
+        )
+    }
+
+    walletTargetUser?.let { target ->
+        AdjustWalletDialog(
+            userName = target.displayName.ifBlank { target.email },
+            currentBalance = target.walletBalance,
+            defaultType = WalletTxType.REFUND,
+            strings = strings,
+            onDismiss = { walletTargetUser = null },
+            onConfirm = { type, amount, note ->
+                viewModel.adjustUserWallet(
+                    targetUserId = target.userId,
+                    targetUserName = target.displayName,
+                    targetUserEmail = target.email,
+                    type = type,
+                    amount = amount,
+                    note = note,
+                    successMsg = strings.walletAdjustedMsg,
+                    onDone = { walletTargetUser = null }
+                )
+            }
+        )
+    }
+
     if (showPublishResultDialog) {
         PublishResultDialog(
             tournaments = tournaments,
@@ -776,9 +989,11 @@ private fun AdminPaymentCard(
     isBusy: Boolean,
     onCopy: () -> Unit,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onRefund: () -> Unit
 ) {
     val status = registration.statusEnum
+    val isWallet = registration.paymentMethodEnum == PaymentMethod.WALLET
     val (color, bg) = when (status) {
         RegistrationStatus.APPROVED -> EmeraldLive to EmeraldDark
         RegistrationStatus.PENDING -> AmberPending to AmberDark
@@ -818,7 +1033,11 @@ private fun AdminPaymentCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("bKash: ${registration.bkashNumber}", style = MaterialTheme.typography.bodySmall, color = BkashPink)
+                    Text(
+                        text = if (isWallet) "Payment: ${strings.paidViaWalletBadge}" else "bKash: ${registration.bkashNumber}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isWallet) EmeraldLive else BkashPink
+                    )
                     Text("TrxID: ${registration.trxId} • ${strings.bdtSymbol}${registration.entryFee}", style = MaterialTheme.typography.bodyMedium, color = VictoryGold)
                 }
                 IconButton(onClick = onCopy) {
@@ -852,6 +1071,33 @@ private fun AdminPaymentCard(
                         Icon(Icons.Filled.Close, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(strings.reject, color = CrimsonError, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else if (registration.entryFee > 0L) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onRefund,
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, VictoryGold.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text(strings.refundToWallet, color = VictoryGold, fontWeight = FontWeight.Bold)
+                    }
+                    if (status == RegistrationStatus.APPROVED) {
+                        OutlinedButton(
+                            onClick = onReject,
+                            enabled = !isBusy,
+                            border = BorderStroke(1.dp, CrimsonError),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text(strings.reject, color = CrimsonError, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

@@ -286,3 +286,327 @@ test("Results readable by signed-in users, writable only by verified admin", asy
   await assertSucceeds(adminDb().collection("results").doc("r1").set(entry));
   await assertSucceeds(playerDb(PLAYER_A).collection("results").get());
 });
+
+test("Players CANNOT self-modify walletBalance or banned flag", async () => {
+  const ts = new Date(Date.now() - 1000);
+  const alice = playerDb(PLAYER_A);
+
+  // Cannot create profile with nonzero balance or banned=true
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      walletBalance: 500,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      banned: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Create valid profile
+  await assertSucceeds(
+    alice.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      email: "alice@example.com",
+      walletBalance: 0,
+      banned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Cannot directly edit walletBalance or banned
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).update({
+      walletBalance: 9999,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(PLAYER_A).update({
+      banned: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Verified admin CAN credit wallet and ban/unban
+  await assertSucceeds(
+    adminDb().collection("users").doc(PLAYER_A).update({
+      walletBalance: 200,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    adminDb().collection("users").doc(PLAYER_A).update({
+      banned: true,
+      banReason: "Cheating in Solo Rush",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Deposit & Withdraw requests: player creates PENDING, cannot self-approve or overdraw", async () => {
+  const ts = new Date(Date.now() - 1000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      walletBalance: 100,
+      banned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const alice = playerDb(PLAYER_A);
+  const bob = playerDb(PLAYER_B);
+  const admin = adminDb();
+
+  // Valid DEPOSIT request (PENDING)
+  await assertSucceeds(
+    alice.collection("wallet_transactions").doc("dep1").set({
+      userId: PLAYER_A,
+      userName: "Alice",
+      type: "DEPOSIT",
+      amount: 150,
+      status: "PENDING",
+      bkashNumber: "01712345678",
+      trxId: "DEP12345",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Cannot self-approve deposit
+  await assertFails(
+    alice.collection("wallet_transactions").doc("dep2").set({
+      userId: PLAYER_A,
+      userName: "Alice",
+      type: "DEPOSIT",
+      amount: 150,
+      status: "APPROVED",
+      bkashNumber: "01712345678",
+      trxId: "DEP12346",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    alice.collection("wallet_transactions").doc("dep1").update({
+      status: "APPROVED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Withdraw within balance succeeds (PENDING)
+  await assertSucceeds(
+    alice.collection("wallet_transactions").doc("wd1").set({
+      userId: PLAYER_A,
+      userName: "Alice",
+      type: "WITHDRAW",
+      amount: 100,
+      status: "PENDING",
+      bkashNumber: "01712345678",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Withdraw exceeding balance fails
+  await assertFails(
+    alice.collection("wallet_transactions").doc("wd_over").set({
+      userId: PLAYER_A,
+      userName: "Alice",
+      type: "WITHDRAW",
+      amount: 500,
+      status: "PENDING",
+      bkashNumber: "01712345678",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Scoped query isolation
+  await assertSucceeds(alice.collection("wallet_transactions").where("userId", "==", PLAYER_A).get());
+  await assertFails(alice.collection("wallet_transactions").get());
+  await assertFails(bob.collection("wallet_transactions").doc("dep1").get());
+  await assertSucceeds(admin.collection("wallet_transactions").get());
+
+  // Admin can approve deposit
+  await assertSucceeds(
+    admin.collection("wallet_transactions").doc("dep1").update({
+      status: "APPROVED",
+      rejectionReason: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Atomic wallet-paid match entry: valid succeeds & unlocks room; tampered fails", async () => {
+  const ts = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Alice",
+      walletBalance: 100,
+      banned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("tournaments").doc("t1").set(validTournamentPayload({ entryFee: 30, filledSlots: 0 }));
+    await db.collection("match_rooms").doc("t1").set({
+      tournamentId: "t1",
+      roomId: "778899",
+      roomPassword: "BAGH",
+      updatedAt: ts,
+    });
+  });
+
+  const alice = playerDb(PLAYER_A);
+  const nowTs = new Date(Date.now() - 500);
+  const txId = `entry_t1_${PLAYER_A}`;
+
+  // Spoofed amount batch (trying to pay 10 instead of 30) MUST fail
+  const badBatch = alice.batch();
+  badBatch.set(alice.collection("wallet_transactions").doc(txId), {
+    userId: PLAYER_A,
+    userName: "Alice",
+    type: "MATCH_ENTRY",
+    amount: 10,
+    status: "APPROVED",
+    tournamentId: "t1",
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+  badBatch.set(
+    alice.collection("registrations").doc(`t1_${PLAYER_A}`),
+    validRegPayload("t1", PLAYER_A, {
+      paymentMethod: "WALLET",
+      bkashNumber: "WALLET",
+      trxId: "W-T1",
+      entryFee: 10,
+      status: "APPROVED",
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    })
+  );
+  badBatch.update(alice.collection("users").doc(PLAYER_A), {
+    walletBalance: 90,
+    lastWalletTxId: txId,
+    updatedAt: nowTs,
+  });
+  badBatch.update(alice.collection("tournaments").doc("t1"), {
+    filledSlots: 1,
+    updatedAt: nowTs,
+  });
+  await assertFails(badBatch.commit());
+
+  // Valid atomic wallet entry batch succeeds!
+  const goodBatch = alice.batch();
+  goodBatch.set(alice.collection("wallet_transactions").doc(txId), {
+    userId: PLAYER_A,
+    userName: "Alice",
+    type: "MATCH_ENTRY",
+    amount: 30,
+    status: "APPROVED",
+    tournamentId: "t1",
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+  goodBatch.set(
+    alice.collection("registrations").doc(`t1_${PLAYER_A}`),
+    validRegPayload("t1", PLAYER_A, {
+      paymentMethod: "WALLET",
+      bkashNumber: "WALLET",
+      trxId: "W-T1",
+      entryFee: 30,
+      status: "APPROVED",
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    })
+  );
+  goodBatch.update(alice.collection("users").doc(PLAYER_A), {
+    walletBalance: 70,
+    lastWalletTxId: txId,
+    updatedAt: nowTs,
+  });
+  goodBatch.update(alice.collection("tournaments").doc("t1"), {
+    filledSlots: 1,
+    updatedAt: nowTs,
+  });
+  await assertSucceeds(goodBatch.commit());
+
+  // Wallet-paid APPROVED player can immediately read Room ID & Password!
+  await assertSucceeds(alice.collection("match_rooms").doc("t1").get());
+});
+
+test("Banned player is strictly locked out of registrations, wallet actions, and rooms", async () => {
+  const ts = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(PLAYER_A).set({
+      userId: PLAYER_A,
+      displayName: "Cheater",
+      walletBalance: 200,
+      banned: true,
+      banReason: "Headshot hack",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("tournaments").doc("t1").set(validTournamentPayload());
+    await db.collection("registrations").doc(`t1_${PLAYER_A}`).set(validRegPayload("t1", PLAYER_A, { status: "APPROVED" }));
+    await db.collection("match_rooms").doc("t1").set({
+      tournamentId: "t1",
+      roomId: "112233",
+      roomPassword: "NOPE",
+      updatedAt: ts,
+    });
+  });
+
+  const banned = playerDb(PLAYER_A);
+  // Cannot read room even if previously approved
+  await assertFails(banned.collection("match_rooms").doc("t1").get());
+  // Cannot submit new registration
+  await assertFails(
+    banned.collection("registrations").doc(`t2_${PLAYER_A}`).set(validRegPayload("t2", PLAYER_A))
+  );
+  // Cannot submit deposit or withdraw request
+  await assertFails(
+    banned.collection("wallet_transactions").doc("dep_ban").set({
+      userId: PLAYER_A,
+      userName: "Cheater",
+      type: "DEPOSIT",
+      amount: 50,
+      status: "PENDING",
+      bkashNumber: "01712345678",
+      trxId: "BAN12345",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  // Admin can still refund a banned user if needed
+  await assertSucceeds(
+    adminDb().collection("wallet_transactions").doc("ref_admin").set({
+      userId: PLAYER_A,
+      userName: "Cheater",
+      type: "REFUND",
+      amount: 30,
+      status: "APPROVED",
+      note: "Refund before ban",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+

@@ -15,6 +15,8 @@ import com.example.data.Tournament
 import com.example.data.TournamentRepository
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.WalletTransaction
+import com.example.data.WalletTxType
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -132,16 +134,30 @@ class MainViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val myWalletTransactionsState: StateFlow<UiState<List<WalletTransaction>>> =
+        repository.observeMyWalletTransactions(uid)
+            .toUiState()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
     // Admin-only streams (only attached when verified admin!)
     val adminRegistrations: StateFlow<List<Registration>> = (if (isAdmin) {
         repository.observeAllRegistrations(uid).unwrapFirestoreErrors()
     } else flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val adminUsersCount: StateFlow<Int> = (if (isAdmin) {
-        repository.observeAllUsersCount(uid).unwrapFirestoreErrors()
-    } else flowOf(0))
+    val adminAllUsers: StateFlow<List<UserProfile>> = (if (isAdmin) {
+        repository.observeAllUsers(uid).unwrapFirestoreErrors()
+    } else flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val adminUsersCount: StateFlow<Int> = adminAllUsers
+        .map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val adminWalletTransactions: StateFlow<List<WalletTransaction>> = (if (isAdmin) {
+        repository.observeAllWalletTransactions(uid).unwrapFirestoreErrors()
+    } else flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val adminRooms: StateFlow<Map<String, MatchRoom>> = (if (isAdmin) {
         repository.observeAllMatchRooms(uid)
@@ -185,6 +201,66 @@ class MainViewModel(
                 onSuccess()
             }.onFailure { err ->
                 showToast(err.localizedMessage ?: "Registration failed.")
+            }
+        }
+    }
+
+    fun registerWithWallet(
+        tournament: Tournament,
+        ffName: String,
+        ffUid: String,
+        teamName: String,
+        successMsg: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.registerWithWallet(tournament, ffName, ffUid, teamName)
+            _isBusy.value = false
+            result.onSuccess {
+                showToast(successMsg)
+                onSuccess()
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "Wallet registration failed.")
+            }
+        }
+    }
+
+    fun requestDeposit(
+        amount: Long,
+        bkashNumber: String,
+        trxId: String,
+        successMsg: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.requestDeposit(amount, bkashNumber, trxId)
+            _isBusy.value = false
+            result.onSuccess {
+                showToast(successMsg)
+                onSuccess()
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "Deposit request failed.")
+            }
+        }
+    }
+
+    fun requestWithdraw(
+        amount: Long,
+        bkashNumber: String,
+        successMsg: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.requestWithdraw(amount, bkashNumber)
+            _isBusy.value = false
+            result.onSuccess {
+                showToast(successMsg)
+                onSuccess()
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "Withdraw request failed.")
             }
         }
     }
@@ -316,6 +392,70 @@ class MainViewModel(
             _isBusy.value = false
             res.onSuccess { showToast(successMsg) }
                 .onFailure { showToast(it.localizedMessage ?: "Delete failed.") }
+        }
+    }
+
+    fun approveWalletTx(txItem: WalletTransaction, successMsg: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminApproveWalletTx(txItem)
+            _isBusy.value = false
+            res.onSuccess { showToast(successMsg) }
+                .onFailure { showToast(it.localizedMessage ?: "Approval failed.") }
+        }
+    }
+
+    fun rejectWalletTx(txItem: WalletTransaction, reason: String, successMsg: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminRejectWalletTx(txItem, reason)
+            _isBusy.value = false
+            res.onSuccess {
+                showToast(successMsg)
+                onDone()
+            }.onFailure { showToast(it.localizedMessage ?: "Rejection failed.") }
+        }
+    }
+
+    fun setUserBan(targetUser: UserProfile, banned: Boolean, reason: String, successMsg: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminSetUserBan(targetUser, banned, reason)
+            _isBusy.value = false
+            res.onSuccess {
+                showToast(successMsg)
+                onDone()
+            }.onFailure { showToast(it.localizedMessage ?: "Failed to update user status.") }
+        }
+    }
+
+    fun adjustUserWallet(
+        targetUserId: String,
+        targetUserName: String,
+        targetUserEmail: String,
+        type: WalletTxType,
+        amount: Long,
+        note: String,
+        tournamentId: String? = null,
+        successMsg: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminAdjustUserWallet(
+                targetUserId = targetUserId,
+                targetUserName = targetUserName,
+                targetUserEmail = targetUserEmail,
+                type = type,
+                amount = amount,
+                note = note,
+                tournamentId = tournamentId
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                showToast(successMsg)
+                onDone()
+            }.onFailure { showToast(it.localizedMessage ?: "Wallet adjustment failed.") }
         }
     }
 

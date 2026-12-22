@@ -64,6 +64,36 @@ service cloud.firestore {
       return value in ['PENDING', 'APPROVED', 'REJECTED'];
     }
 
+    function isValidPaymentMethod(value) {
+      return value in ['BKASH', 'WALLET'];
+    }
+
+    function isValidWalletTxType(value) {
+      return value in ['DEPOSIT', 'WITHDRAW', 'MATCH_ENTRY', 'REFUND', 'ADMIN_CREDIT', 'ADMIN_DEBIT'];
+    }
+
+    function isValidWalletTxStatus(value) {
+      return value in ['PENDING', 'APPROVED', 'REJECTED'];
+    }
+
+    function isValidPhone(value) {
+      return value is string && value.size() >= 11 && value.size() <= 15 && value.matches('^[0-9+]+$');
+    }
+
+    function currentUserDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isNotBanned() {
+      let userPath = currentUserDocPath();
+      return !exists(userPath) || !('banned' in get(userPath).data) || get(userPath).data.banned == false;
+    }
+
+    function currentUserBalance() {
+      let userPath = currentUserDocPath();
+      return (exists(userPath) && ('walletBalance' in get(userPath).data)) ? get(userPath).data.walletBalance : 0;
+    }
+
     // Validation helpers
     function isValidBranding(data) {
       return data.keys().hasAll(['appName', 'bkashNumber', 'updatedAt']) &&
@@ -89,13 +119,17 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'ffName', 'ffUid', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'ffName', 'ffUid', 'walletBalance', 'banned', 'banReason', 'lastWalletTxId', 'createdAt', 'updatedAt']) &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              isOptionalString(data, 'email', 150) &&
              isOptionalString(data, 'photoUrl', 500) &&
              isOptionalString(data, 'ffName', 40) &&
              isOptionalString(data, 'ffUid', 20) &&
+             (!('walletBalance' in data) || (data.walletBalance is int && data.walletBalance >= 0 && data.walletBalance <= 10000000)) &&
+             (!('banned' in data) || data.banned is bool) &&
+             isOptionalString(data, 'banReason', 200) &&
+             (!('lastWalletTxId' in data) || (data.lastWalletTxId is string && (data.lastWalletTxId.size() == 0 || isValidId(data.lastWalletTxId)))) &&
              isTimestampValid(data.createdAt) &&
              isTimestampValid(data.updatedAt);
     }
@@ -119,8 +153,9 @@ service cloud.firestore {
     }
 
     function isValidRegistration(data) {
+      let isWallet = ('paymentMethod' in data) && data.paymentMethod == 'WALLET';
       return data.keys().hasAll(['tournamentId', 'tournamentTitle', 'tournamentCategory', 'tournamentMap', 'tournamentSchedule', 'userId', 'userName', 'ffName', 'ffUid', 'bkashNumber', 'trxId', 'entryFee', 'status', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['tournamentId', 'tournamentTitle', 'tournamentCategory', 'tournamentMap', 'tournamentSchedule', 'userId', 'userEmail', 'userName', 'ffName', 'ffUid', 'teamName', 'bkashNumber', 'trxId', 'entryFee', 'status', 'rejectionReason', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['tournamentId', 'tournamentTitle', 'tournamentCategory', 'tournamentMap', 'tournamentSchedule', 'userId', 'userEmail', 'userName', 'ffName', 'ffUid', 'teamName', 'paymentMethod', 'bkashNumber', 'trxId', 'entryFee', 'status', 'rejectionReason', 'createdAt', 'updatedAt']) &&
              isValidId(data.tournamentId) &&
              data.tournamentTitle is string && data.tournamentTitle.size() >= 1 && data.tournamentTitle.size() <= 80 &&
              isValidCategory(data.tournamentCategory) &&
@@ -132,11 +167,30 @@ service cloud.firestore {
              data.ffName is string && data.ffName.size() >= 2 && data.ffName.size() <= 40 &&
              data.ffUid is string && data.ffUid.size() >= 5 && data.ffUid.size() <= 20 && data.ffUid.matches('^[0-9]+$') &&
              isOptionalString(data, 'teamName', 40) &&
-             data.bkashNumber is string && data.bkashNumber.size() >= 11 && data.bkashNumber.size() <= 15 && data.bkashNumber.matches('^[0-9+]+$') &&
+             (!('paymentMethod' in data) || isValidPaymentMethod(data.paymentMethod)) &&
+             (isWallet ? (data.bkashNumber == 'WALLET') : isValidPhone(data.bkashNumber)) &&
              data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 30 &&
              data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 100000 &&
              isValidRegStatus(data.status) &&
              isOptionalString(data, 'rejectionReason', 200) &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['userId', 'userName', 'type', 'amount', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'userEmail', 'userName', 'type', 'amount', 'status', 'bkashNumber', 'trxId', 'note', 'rejectionReason', 'tournamentId', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isOptionalString(data, 'userEmail', 150) &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             isValidWalletTxType(data.type) &&
+             data.amount is int && data.amount >= 1 && data.amount <= 1000000 &&
+             isValidWalletTxStatus(data.status) &&
+             isOptionalString(data, 'bkashNumber', 15) &&
+             isOptionalString(data, 'trxId', 30) &&
+             isOptionalString(data, 'note', 200) &&
+             isOptionalString(data, 'rejectionReason', 200) &&
+             (!('tournamentId' in data) || isValidId(data.tournamentId)) &&
              isTimestampValid(data.createdAt) &&
              isTimestampValid(data.updatedAt);
     }
@@ -171,6 +225,27 @@ service cloud.firestore {
       return exists(regPath) && get(regPath).data.status == 'APPROVED';
     }
 
+    // Helper verifying an atomic wallet deduction binds users/{uid} -> wallet_transactions/{lastWalletTxId}
+    function isValidAtomicWalletDebit(userId) {
+      let oldBal = ('walletBalance' in existing()) ? existing().walletBalance : 0;
+      let txId = incoming().lastWalletTxId;
+      let txPath = /databases/$(database)/documents/wallet_transactions/$(txId);
+      let notBannedNow = !('banned' in existing()) || existing().banned == false;
+      return notBannedNow &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'lastWalletTxId', 'updatedAt']) &&
+             txId is string && isValidId(txId) &&
+             !exists(txPath) &&
+             existsAfter(txPath) &&
+             getAfter(txPath).data.userId == userId &&
+             getAfter(txPath).data.type == 'MATCH_ENTRY' &&
+             getAfter(txPath).data.status == 'APPROVED' &&
+             getAfter(txPath).data.amount is int &&
+             getAfter(txPath).data.amount > 0 &&
+             incoming().walletBalance is int &&
+             incoming().walletBalance >= 0 &&
+             incoming().walletBalance == oldBal - getAfter(txPath).data.amount;
+    }
+
     // 1. Live Branding & bKash Settings
     match /app_config/branding {
       allow get: if isSignedIn();
@@ -185,7 +260,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 3. Player Profiles (PII isolated to owner & admin)
+    // 3. Player Profiles (PII isolated to owner & admin; walletBalance/banned protected)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -193,18 +268,21 @@ service cloud.firestore {
                        isValidId(userId) &&
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
-                       isValidUserProfile(incoming());
+                       isValidUserProfile(incoming()) &&
+                       (!('walletBalance' in incoming()) || incoming().walletBalance == 0) &&
+                       (!('banned' in incoming()) || incoming().banned == false) &&
+                       !('banReason' in incoming()) &&
+                       !('lastWalletTxId' in incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
                        (
                          (request.auth.uid == userId &&
-                          incoming().userId == existing().userId &&
-                          incoming().createdAt == existing().createdAt &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'ffName', 'ffUid', 'updatedAt'])) ||
-                         (isAdmin() &&
-                          incoming().userId == existing().userId &&
-                          incoming().createdAt == existing().createdAt)
+                         (request.auth.uid == userId && isValidAtomicWalletDebit(userId)) ||
+                         isAdmin()
                        );
       allow delete: if isAdmin() && isValidId(userId);
     }
@@ -214,10 +292,22 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(tournamentId);
       allow list: if isSignedIn();
       allow create: if isAdmin() && isValidId(tournamentId) && isValidTournament(incoming());
-      allow update: if isAdmin() &&
+      allow update: if isSignedIn() &&
                        isValidId(tournamentId) &&
                        isValidTournament(incoming()) &&
-                       incoming().createdAt == existing().createdAt;
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (isNotBanned() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['filledSlots', 'updatedAt']) &&
+                          incoming().filledSlots == existing().filledSlots + 1 &&
+                          incoming().filledSlots <= existing().totalSlots &&
+                          !exists(/databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid)) &&
+                          getAfter(/databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid)).data.userId == request.auth.uid &&
+                          getAfter(/databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid)).data.paymentMethod == 'WALLET' &&
+                          getAfter(/databases/$(database)/documents/registrations/$(tournamentId + '_' + request.auth.uid)).data.status == 'APPROVED')
+                       );
       allow delete: if isAdmin() && isValidId(tournamentId);
     }
 
@@ -227,15 +317,32 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn() &&
                        isValidId(registrationId) &&
+                       isNotBanned() &&
                        isValidRegistration(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        registrationId == (incoming().tournamentId + '_' + request.auth.uid) &&
-                       incoming().status == 'PENDING' &&
                        !('rejectionReason' in incoming()) &&
                        exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
                        get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.status != 'COMPLETED' &&
                        get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.filledSlots < get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.totalSlots &&
-                       incoming().entryFee == get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.entryFee;
+                       incoming().entryFee == get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.entryFee &&
+                       (
+                         // Branch A: Direct bKash manual verification
+                         ((!('paymentMethod' in incoming()) || incoming().paymentMethod == 'BKASH') &&
+                          incoming().status == 'PENDING') ||
+                         // Branch B: Instant atomic Wallet payment
+                         (incoming().paymentMethod == 'WALLET' &&
+                          incoming().status == 'APPROVED' &&
+                          incoming().entryFee > 0 &&
+                          !exists(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)) &&
+                          getAfter(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)).data.userId == request.auth.uid &&
+                          getAfter(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)).data.type == 'MATCH_ENTRY' &&
+                          getAfter(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)).data.status == 'APPROVED' &&
+                          getAfter(/databases/$(database)/documents/wallet_transactions/$('entry_' + incoming().tournamentId + '_' + request.auth.uid)).data.amount == incoming().entryFee &&
+                          existsAfter(currentUserDocPath()) &&
+                          getAfter(currentUserDocPath()).data.lastWalletTxId == ('entry_' + incoming().tournamentId + '_' + request.auth.uid))
+                       );
       allow update: if isAdmin() &&
                        isValidId(registrationId) &&
                        isValidRegistration(incoming()) &&
@@ -246,9 +353,59 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(registrationId);
     }
 
-    // 6. Protected Room ID & Password (Admin + APPROVED players ONLY)
+    // 6. Wallet Transactions (deposits, withdrawals, atomic match entry debits, refunds, admin adjustments)
+    match /wallet_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(txId) &&
+                       isValidWalletTransaction(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (isNotBanned() &&
+                          incoming().userId == request.auth.uid &&
+                          (
+                            // Deposit request (admin verifies TrxID & credits wallet)
+                            (incoming().type == 'DEPOSIT' &&
+                             incoming().status == 'PENDING' &&
+                             !('rejectionReason' in incoming()) &&
+                             ('bkashNumber' in incoming()) && isValidPhone(incoming().bkashNumber) &&
+                             ('trxId' in incoming()) && incoming().trxId.size() >= 4 && incoming().trxId.size() <= 30) ||
+                            // Withdraw request (must have sufficient wallet balance; admin approves & debits)
+                            (incoming().type == 'WITHDRAW' &&
+                             incoming().status == 'PENDING' &&
+                             !('rejectionReason' in incoming()) &&
+                             ('bkashNumber' in incoming()) && isValidPhone(incoming().bkashNumber) &&
+                             currentUserBalance() >= incoming().amount) ||
+                            // Atomic MATCH_ENTRY debit paired with registration + users/{uid} update
+                            (incoming().type == 'MATCH_ENTRY' &&
+                             incoming().status == 'APPROVED' &&
+                             ('tournamentId' in incoming()) &&
+                             txId == ('entry_' + incoming().tournamentId + '_' + request.auth.uid) &&
+                             exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
+                             incoming().amount == get(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)).data.entryFee &&
+                             existsAfter(/databases/$(database)/documents/registrations/$(incoming().tournamentId + '_' + request.auth.uid)) &&
+                             getAfter(/databases/$(database)/documents/registrations/$(incoming().tournamentId + '_' + request.auth.uid)).data.userId == request.auth.uid &&
+                             getAfter(/databases/$(database)/documents/registrations/$(incoming().tournamentId + '_' + request.auth.uid)).data.paymentMethod == 'WALLET' &&
+                             getAfter(/databases/$(database)/documents/registrations/$(incoming().tournamentId + '_' + request.auth.uid)).data.status == 'APPROVED' &&
+                             existsAfter(currentUserDocPath()) &&
+                             getAfter(currentUserDocPath()).data.lastWalletTxId == txId)
+                          ))
+                       );
+      allow update: if isAdmin() &&
+                       isValidId(txId) &&
+                       isValidWalletTransaction(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().type == existing().type &&
+                       incoming().amount == existing().amount &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'note', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // 7. Protected Room ID & Password (Admin + APPROVED non-banned players ONLY)
     match /match_rooms/{tournamentId} {
-      allow get: if isSignedIn() && isValidId(tournamentId) && (isAdmin() || isApprovedForTournament(tournamentId));
+      allow get: if isSignedIn() && isValidId(tournamentId) && (isAdmin() || (isNotBanned() && isApprovedForTournament(tournamentId)));
       allow list: if isAdmin();
       allow create, update: if isAdmin() &&
                                isValidId(tournamentId) &&
@@ -257,7 +414,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(tournamentId);
     }
 
-    // 7. Match Results & Leaderboard
+    // 8. Match Results & Leaderboard
     match /results/{resultId} {
       allow get: if isSignedIn() && isValidId(resultId);
       allow list: if isSignedIn();

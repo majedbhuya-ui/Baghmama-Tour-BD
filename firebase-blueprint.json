@@ -30,7 +30,7 @@
     },
     "UserProfile": {
       "title": "User Profile",
-      "description": "Player account summary and saved Free Fire identity details.",
+      "description": "Player account summary, Free Fire identity, wallet balance, and ban status.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID." },
@@ -39,6 +39,10 @@
         "photoUrl": { "type": "string", "description": "Optional Google avatar URL." },
         "ffName": { "type": "string", "description": "Optional saved Free Fire in-game name." },
         "ffUid": { "type": "string", "description": "Optional saved Free Fire UID." },
+        "walletBalance": { "type": "integer", "description": "Player wallet balance in BDT (admin-controlled, except atomic MATCH_ENTRY deduction)." },
+        "banned": { "type": "boolean", "description": "Admin-controlled ban flag blocking banned cheaters from playing." },
+        "banReason": { "type": "string", "description": "Optional reason shown to banned player." },
+        "lastWalletTxId": { "type": "string", "description": "Optional atomic marker binding a wallet MATCH_ENTRY deduction to its transaction doc." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp." }
       },
@@ -67,7 +71,7 @@
     },
     "Registration": {
       "title": "Registration",
-      "description": "Player bKash manual payment registration with deterministic ID {tournamentId}_{userId}.",
+      "description": "Player tournament registration via bKash manual payment or Bagh Mama Wallet with deterministic ID {tournamentId}_{userId}.",
       "type": "object",
       "properties": {
         "tournamentId": { "type": "string" },
@@ -81,6 +85,7 @@
         "ffName": { "type": "string" },
         "ffUid": { "type": "string" },
         "teamName": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "WALLET"] },
         "bkashNumber": { "type": "string" },
         "trxId": { "type": "string" },
         "entryFee": { "type": "integer" },
@@ -91,9 +96,30 @@
       },
       "required": ["tournamentId", "tournamentTitle", "tournamentCategory", "tournamentMap", "tournamentSchedule", "userId", "userName", "ffName", "ffUid", "bkashNumber", "trxId", "entryFee", "status", "createdAt", "updatedAt"]
     },
+    "WalletTransaction": {
+      "title": "Wallet Transaction",
+      "description": "Deposit, withdraw, match entry debit, refund, or admin wallet adjustment ledger record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW", "MATCH_ENTRY", "REFUND", "ADMIN_CREDIT", "ADMIN_DEBIT"] },
+        "amount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "bkashNumber": { "type": "string" },
+        "trxId": { "type": "string" },
+        "note": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "tournamentId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "type", "amount", "status", "createdAt", "updatedAt"]
+    },
     "MatchRoom": {
       "title": "Match Room",
-      "description": "Protected custom room ID and password accessible strictly to admin and APPROVED players.",
+      "description": "Protected custom room ID and password accessible strictly to admin and APPROVED non-banned players.",
       "type": "object",
       "properties": {
         "tournamentId": { "type": "string" },
@@ -133,7 +159,7 @@
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private player profile documents."
+      "description": "Private player profile documents with protected walletBalance and ban status."
     },
     "/tournaments/{tournamentId}": {
       "schema": { "$ref": "#/entities/Tournament" },
@@ -141,11 +167,15 @@
     },
     "/registrations/{registrationId}": {
       "schema": { "$ref": "#/entities/Registration" },
-      "description": "Player tournament registrations with bKash TrxID."
+      "description": "Player tournament registrations with bKash TrxID or instant Wallet payment."
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Wallet ledger for deposits, withdrawals, match entries, refunds, and admin adjustments."
     },
     "/match_rooms/{tournamentId}": {
       "schema": { "$ref": "#/entities/MatchRoom" },
-      "description": "Protected room ID and password gated by APPROVED registration status."
+      "description": "Protected room ID and password gated by APPROVED registration status and non-banned check."
     },
     "/results/{resultId}": {
       "schema": { "$ref": "#/entities/MatchResult" },

@@ -31,14 +31,19 @@ import com.example.data.MatchRoom
 import com.example.data.Registration
 import com.example.data.Tournament
 import com.example.data.TournamentStatus
+import com.example.data.UserProfile
+import com.example.data.WalletTransaction
+import com.example.data.WalletTxType
 import com.example.localization.AppStrings
 import com.example.ui.theme.CardBorderSubtle
 import com.example.ui.theme.CharcoalSurface
 import com.example.ui.theme.CharcoalSurfaceHigh
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.FireOrange
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VictoryGold
 
 @Composable
 fun MatchEditorDialog(
@@ -418,6 +423,208 @@ fun PublishResultDialog(
                     )
                 },
                 enabled = selectedTournament != null && playerName.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = FireOrange),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(strings.save, color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun RejectWalletTxDialog(
+    txItem: WalletTransaction,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirm: (reason: String) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Text(
+                text = "${strings.reject}: ${txItem.userName} (${strings.bdtSymbol}${txItem.amount})",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            EsportsTextField(
+                value = reason,
+                onValueChange = { reason = it },
+                label = strings.rejectReasonPrompt,
+                singleLine = false
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(reason.trim()) },
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(strings.reject, color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun BanUserDialog(
+    user: UserProfile,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirm: (ban: Boolean, reason: String) -> Unit
+) {
+    val willBan = !user.banned
+    var reason by remember { mutableStateOf(user.banReason) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Text(
+                text = "${if (willBan) strings.banUser else strings.unbanUser}: ${user.displayName}",
+                color = if (willBan) CrimsonError else EmeraldLive,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = user.email.ifBlank { user.userId },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                if (willBan) {
+                    EsportsTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = strings.banReasonPrompt,
+                        singleLine = false
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(willBan, reason.trim()) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (willBan) CrimsonError else EmeraldLive,
+                    contentColor = if (willBan) TextPrimary else androidx.compose.ui.graphics.Color(0xFF071A10)
+                ),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(if (willBan) strings.banUser else strings.unbanUser, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun AdjustWalletDialog(
+    userName: String,
+    currentBalance: Long?,
+    defaultType: WalletTxType = WalletTxType.REFUND,
+    defaultAmount: String = "",
+    defaultNote: String = "",
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirm: (type: WalletTxType, amount: Long, note: String) -> Unit
+) {
+    var selectedType by remember { mutableStateOf(defaultType) }
+    var amountText by remember { mutableStateOf(defaultAmount) }
+    var note by remember { mutableStateOf(defaultNote) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Text(
+                text = "${strings.adjustWallet}: $userName",
+                color = VictoryGold,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentBalance != null) {
+                    Text(
+                        text = "${strings.walletBalanceLabel}: ${strings.bdtSymbol}$currentBalance",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VictoryGold
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        WalletTxType.REFUND to strings.refundToWallet,
+                        WalletTxType.ADMIN_CREDIT to strings.creditAdd,
+                        WalletTxType.ADMIN_DEBIT to strings.debitDeduct
+                    ).forEach { (type, label) ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type; errorMsg = null },
+                            label = { Text(label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CharcoalSurfaceHigh,
+                                labelColor = TextSecondary,
+                                selectedContainerColor = if (type == WalletTxType.ADMIN_DEBIT) CrimsonError else EmeraldLive,
+                                selectedLabelColor = if (type == WalletTxType.ADMIN_DEBIT) TextPrimary else androidx.compose.ui.graphics.Color(0xFF071A10)
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+                EsportsTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it.filter { c -> c.isDigit() }; errorMsg = null },
+                    label = strings.amountLabel,
+                    placeholder = strings.amountHint,
+                    keyboardType = KeyboardType.Number
+                )
+                EsportsTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = strings.noteReasonField,
+                    singleLine = false
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg ?: "", style = MaterialTheme.typography.bodySmall, color = CrimsonError)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amt = amountText.toLongOrNull() ?: 0L
+                    when {
+                        amt !in 1L..1_000_000L -> errorMsg = strings.invalidAmount
+                        selectedType == WalletTxType.ADMIN_DEBIT && currentBalance != null && amt > currentBalance ->
+                            errorMsg = strings.insufficientBalance
+                        else -> onConfirm(selectedType, amt, note.trim())
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = FireOrange),
                 shape = RoundedCornerShape(10.dp)
             ) {
